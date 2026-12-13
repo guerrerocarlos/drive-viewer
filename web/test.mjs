@@ -150,15 +150,36 @@ async function test(url) {
       await page.getByRole("button",{name:"Delete…",exact:true}).click();
       await confirm("Yes");
     };
+    // Record the actual keyframes when the balance updates, before short animations finish.
+    await page.evaluate(()=>{
+      window.rolls = [];
+      const seen = new WeakSet();
+      new MutationObserver(()=>{
+        for (const id of ["deduction","remaining","projection"]) {
+          for (const animation of document.getElementById(id).getAnimations()) {
+            if (seen.has(animation)) continue;
+            seen.add(animation);
+            const frames = animation.effect.getKeyframes();
+            window.rolls.push([id, frames[0].transform, frames.at(-1).transform]);
+          }
+        }
+      }).observe(document.getElementById("balance"),{childList:true,subtree:true});
+    });
+    const rolls = ()=>page.evaluate(()=>window.rolls.splice(0));
+    const down = "translateY(-50%)", up = "translateY(50%)";
+    const stagedMotion = [["deduction",down,"translateY(0px)"],["remaining",up,"translateY(0px)"]];
+    await page.emulateMedia({reducedMotion:"no-preference"});
     await row("large.bin").click();
     await wait("#crumbs","large.bin");
     await sel("nav #copy-path").click();
     assert.equal(await page.evaluate(()=>window.copied),"Viewer-test/Nested/large.bin");
     await stage();
     await wait("#projection","− 123.46 KB = 60 B");
+    assert.deepEqual(await rolls(),stagedMotion);
     assert.equal(await sel("#total").innerText(),"123.52 KB");
     assert.equal(await sel("#pending").evaluate(el=>getComputedStyle(el).color),"rgb(88, 230, 155)");
     const background = s=>sel(s).evaluate(el=>getComputedStyle(el).backgroundColor);
+    await sel("#apply").evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
     const green = await background("#apply");
     assert.equal(green,"rgb(82, 223, 148)");
     assert.equal(await sel("#projection").evaluate(el=>getComputedStyle(el).color),"rgb(88, 230, 155)");
@@ -172,6 +193,8 @@ async function test(url) {
     await stage();
     await wait("#pending","2 pending");
     await wait("#projection","− 123.52 KB = 0 B");
+    assert.deepEqual(await rolls(),stagedMotion);
+    await page.emulateMedia({reducedMotion:"reduce"});
     await row("Nested").click();
     await wait("#list","large.bin");
     await stage();
@@ -181,13 +204,19 @@ async function test(url) {
     await wait("#projection","− 123.52 KB = 0 B");
     assert.ok(await sel("#delete").isVisible());
     assert.deepEqual(await arcColor(),[72,75,80]);
+    assert.deepEqual(await rolls(),[]);
+    await page.emulateMedia({reducedMotion:"no-preference"});
     await sel("#undo").click();
     await wait("#pending","1 pending");
     await wait("#projection","− 123.46 KB = 60 B");
+    assert.deepEqual(await rolls(),[["deduction",up,"translateY(0px)"],["remaining",down,"translateY(0px)"]]);
+    await page.emulateMedia({reducedMotion:"reduce"});
     await sel("#undo").click();
     assert.deepEqual(await arcColor(),normal);
     assert.equal(await sel("#list .row.queued").count(),0);
     await stage();
+    assert.deepEqual(await rolls(),[]);
+    console.log("Independent number directions, Undo and reduced motion passed");
     await sel("#parent").click();
     await wait("#list","keep.txt");
     assert.equal(await row("Nested").evaluate(r=>r.classList.contains("queued")),true);

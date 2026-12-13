@@ -38,7 +38,7 @@ struct ScanView: View {
                                 .font(.headline).lineLimit(1).truncationMode(.middle)
                             Spacer()
                             Text(bytes(progress.bytes) + " found").foregroundStyle(Color.ice).monospacedDigit()
-                                .contentTransition(.numericText(value: Double(progress.bytes)))
+                                .contentTransition(.rollingBytes(progress.bytes))
                                 .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: progress.bytes)
                         }.padding(.horizontal, 20).frame(height: 56)
                         LiveRings(map: map, total: progress.bytes, focus: focus, hovered: $hovered, pinned: $pinned)

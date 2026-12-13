@@ -153,16 +153,19 @@ struct BalanceView: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(bytes(balance.total))
-                .contentTransition(.numericText(value: Double(balance.total)))
+                .contentTransition(.rollingBytes(balance.total))
             if let amount = balance.deduction, let remaining = balance.remaining {
-                HStack(spacing: 7) {
+                Group {
                     Text("−")
-                    Text(bytes(amount)).contentTransition(.numericText(value: Double(amount)))
+                    Text(bytes(amount))
+                        .contentTransition(.rollingBytes(amount))
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                     Text("=")
-                    Text(bytes(remaining)).contentTransition(.numericText(value: Double(remaining)))
+                    Text(bytes(remaining))
+                        .contentTransition(.rollingBytes(remaining))
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
                 .foregroundStyle(Color.savings)
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
         .font(.system(size: 19, weight: .semibold).monospacedDigit())

@@ -141,6 +141,7 @@ function scan(input, report = null) {
   $("rescan").hidden = true;
   $("map-title").textContent = report ? "Rescanning…" : "Scanning…";
   $("hint").textContent = "Reading folder…";
+  lastTotal = lastEstimate = 0;
   $("total").textContent = "0 B";
   $("projection").hidden = true;
   $("crumbs").textContent = input.handle?.name || input.files?.[0]?.webkitRelativePath.split("/")[0] || "Selected folder";
@@ -450,7 +451,21 @@ function render(data) {
   chart.update(data,scanning ? 5 : levels);
   updatePlan();
 }
-let lastEstimate = 0;
+let lastTotal = 0, lastEstimate = 0;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+function rollSize(id, value, previous) {
+  const node = $(id);
+  const label = size(value);
+  if (node.textContent === label) return;
+  for (const animation of node.getAnimations()) animation.cancel();
+  node.textContent = label;
+  if (value === previous || reducedMotion.matches) return;
+  node.animate([
+    {transform: value > previous ? "translateY(-50%)" : "translateY(50%)", opacity:0},
+    {transform:"translateY(0)", opacity:1}
+  ], {duration:280, easing:"ease-out"});
+}
+
 function updatePlan() {
   const canEdit = writable() && !loading;
   $("controls").hidden = !canEdit;
@@ -463,19 +478,17 @@ function updatePlan() {
   const amount = pendingSize();
   // Pending items span the entire scan, even when viewing a single subfolder.
   const total = view.totalSize;
-  $("total").textContent = size(total);
+  rollSize("total", total, lastTotal);
   $("balance").title = pending.size ? "Full scan minus estimated savings after Apply. Values are rounded." : "Total for the entire scan";
   const projection = $("projection");
   projection.hidden = !pending.size;
   if (pending.size) {
-    $("deduction").textContent = size(amount);
-    $("remaining").textContent = size(total-amount);
-    if (amount !== lastEstimate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const direction = amount > lastEstimate ? 1 : -1;
-      projection.animate([{transform:"translateY(" + direction*50 + "%)",opacity:0},
-        {transform:"translateY(0)",opacity:1}], {duration:280,easing:"ease-out"});
-    }
+    rollSize("deduction", amount, lastEstimate);
+    rollSize("remaining", total - amount, lastTotal - lastEstimate);
+  } else {
+    $("deduction").textContent = $("remaining").textContent = "";
   }
+  lastTotal = total;
   lastEstimate = amount;
   chart.queued.clear();
   if (pending.size) {

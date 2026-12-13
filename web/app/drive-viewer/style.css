@@ -89,6 +89,7 @@ meter::-moz-meter-bar{background:currentColor;border-radius:6px}
 #details{min-height:68px;gap:13px;padding:10px 26px;background:var(--panel);border-block:1px solid var(--edge)}
 #balance{display:flex;align-items:baseline;gap:.45em;flex-wrap:wrap;font-size:clamp(16px,1.6vw,21px);letter-spacing:-.02em;line-height:1.45}
 #total,#projection{white-space:nowrap}
+#deduction,#remaining{display:inline-block}
 #projection{color:#58e69b;font-weight:550;word-spacing:.08em}
 #remaining{font-weight:750}
 #controls{gap:8px}

@@ -1,6 +1,13 @@
 import SwiftUI
 import DriveViewerCore
 
+extension ContentTransition {
+    static func rollingBytes(_ bytes: Int64) -> Self {
+        // SwiftUI rolls increasing values up. Reverse only the animation input.
+        .numericText(value: -Double(bytes))
+    }
+}
+
 extension Color {
     init(hex: Int) {
         self.init(red: Double(hex >> 16) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255)

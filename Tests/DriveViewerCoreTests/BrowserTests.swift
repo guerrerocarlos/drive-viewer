@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import DriveViewerCore
 @testable import DriveViewer
@@ -90,4 +91,11 @@ import Testing
     browser.plan.stage(1, in: tree)
     #expect(browser.balance.deduction == 0)
     #expect(browser.balance.remaining == 4096)
+}
+
+@Test func increasingByteCountsRollDownAcrossUnitChanges() {
+    // The transition compares raw byte counts, even when 999 KB becomes 1 MB.
+    for amount: Int64 in [0, 999_000, 1_000_000] {
+        #expect(ContentTransition.rollingBytes(amount) == .numericText(value: -Double(amount)))
+    }
 }
