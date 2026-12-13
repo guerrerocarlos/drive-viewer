@@ -1,6 +1,6 @@
 // Run node revision.mjs after changing the web app.
 const prefix = "drive-viewer-";
-const revision = "ea3deedf5a39b1069799e90831fd8c58dad41a37a28de3665221d12fbab9bc27";
+const revision = "0c021497f853908cf41522c1195ea26d65738608d69335bb3d71e2cc65ec4489";
 const cacheName = prefix + revision;
 const root = "/app/drive-viewer";
 const assets = [

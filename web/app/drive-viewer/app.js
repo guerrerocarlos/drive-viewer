@@ -54,6 +54,28 @@ const pendingSize = () => [...pending.values()].reduce((s,item) => s + item.size
 const covered = item => item.chain.some(id => pending.has(id));
 const focused = () => items.get(pinned ?? hovered ?? selected) || view?.root;
 
+function nativeInstall(blocked = false) {
+  const guide = $("brew").content.firstElementChild.cloneNode(true);
+  const copy = button("Copy command",async () => {
+    const pre = guide.querySelector("pre");
+    try {
+      await navigator.clipboard.writeText(pre.textContent);
+      copy.textContent = "Copied";
+    } catch {
+      window.getSelection().selectAllChildren(pre);
+      copy.textContent = "Press ⌘C to copy";
+    }
+  },"primary");
+  const lines = blocked ? ["Your browser can restrict drives and folders containing system files. Choose a smaller folder or use the native Mac app to scan the drive.",guide] : [guide];
+  dialog("Install Drive Viewer for Mac",lines);
+  $("actions").append(copy);
+}
+
+function accessBlocked(e) {
+  return ["SecurityError","NotAllowedError","NoModificationAllowedError"].includes(e.name) ||
+    /system files|sensitive|protected|permission denied|access denied/i.test(e.message);
+}
+
 function scan(input) {
   if (busy()) return;
   if (pending.size && !confirm("Discard pending deletions and start a new scan? No files will be deleted.")) return;
@@ -61,22 +83,22 @@ function scan(input) {
   notice("");
   clearTimeout(searchTimer);
   const worker = new Worker(new URL("./worker.js",import.meta.url),{type:"module"});
-  const job = {worker, handle: input.handle, mode:input.demo ? "demo" : input.handle ? "handle" : "files"};
+  const job = {worker, handle: input.handle, mode:input.handle ? "handle" : "files"};
   loading = job;
+  document.querySelector("main").classList.remove("empty");
   selected = hovered = pinned = null;
   $("choose").disabled = true;
-  $("stop").hidden = !!input.demo;
+  $("stop").hidden = false;
   $("rescan").hidden = true;
   $("map-title").textContent = "Scanning…";
   $("hint").textContent = "Reading folder…";
   $("name").textContent = "Reading folder";
-  $("path").textContent = input.handle?.name || input.files?.[0]?.webkitRelativePath.split("/")[0] || "Media SSD";
+  $("path").textContent = input.handle?.name || input.files?.[0]?.webkitRelativePath.split("/")[0] || "Selected folder";
   $("crumbs").replaceChildren();
   $("counts").textContent = "Starting scan…";
   for (const id of ["errors", "apply", "pending", "delete", "results-title"]) $(id).hidden = true;
   $("list").replaceChildren();
   $("filter").hidden = true;
-  $("sample").hidden = !input.demo;
   $("details").inert = true;
   $("less").disabled = $("more").disabled = true;
   $("back").disabled = $("forward").disabled = $("parent").disabled = true;
@@ -87,7 +109,7 @@ function scan(input) {
   worker.onerror = () => fail(job,"The scanner stopped unexpectedly. Try scanning a smaller folder.");
   worker.onmessage = ({data}) => {
     if (job !== loading && job !== current) return;
-    if (data.type === "error") return fail(job,data.message);
+    if (data.type === "error") return fail(job,data.message,accessBlocked(data));
     if (data.type === "applied") {
       applying = false;
       pending.clear();
@@ -112,16 +134,15 @@ function scan(input) {
   };
   worker.postMessage({type:"scan",...input});
 }
-function fail(job, reason) {
+function fail(job, reason, blocked = false) {
   if (job === loading) {
-    if (!current && job.mode === "demo") {
-      job.worker.terminate();
-      loading = null;
-    } else stop();
-  }
-  applying = false;
-  $("choose").disabled = false;
-  if (current && job === current && !loading) request();
+    stop();
+    if (blocked) return nativeInstall(true);
+  } else if (job === current) {
+    applying = false;
+    $("choose").disabled = false;
+    request();
+  } else return;
   dialog("Drive Viewer", [reason, "Check folder access or choose another location."]);
 }
 function stop() {
@@ -129,8 +150,13 @@ function stop() {
   loading.worker.terminate();
   loading = null;
   pinned = null;
-  if (current) request();
-  else scan({demo:true});
+  $("choose").disabled = false;
+  if (current) return request();
+  view = null;
+  items.clear();
+  $("counts").textContent = "";
+  $("errors").hidden = $("stop").hidden = true;
+  document.querySelector("main").classList.add("empty");
 }
 function resetFilter() {
   clearTimeout(searchTimer);
@@ -230,7 +256,7 @@ function details() {
   $("hint").textContent = scanning ? (pinned == null ? "Click a slice to pin it while scanning" : "Pinned · Click the center to unpin") :
     !view.root.size ? "No file data in this folder" :
     root ? "Click the center to go up · Select a file for details" :
-    mode() === "demo" ? "Explore the sample or drop your own folder here" : "Click a folder to explore · Select a file for details";
+    "Click a folder to explore · Select a file for details";
   for (const row of $("list").querySelectorAll("[data-id]")) {
     const id = Number(row.dataset.id);
     row.classList.toggle("active",ancestors.includes(id));
@@ -252,7 +278,6 @@ function render(data) {
   $("choose").disabled = scanning;
   $("stop").hidden = !scanning;
   $("details").inert = false;
-  $("sample").hidden = mode() !== "demo";
   $("rescan").hidden = scanning || mode() === "files";
   $("filter").hidden = scanning;
   $("back").disabled = scanning || !back.length;
@@ -307,7 +332,6 @@ function render(data) {
 }
 let lastEstimate = 0;
 function updatePlan() {
-  const demo = mode() === "demo";
   $("apply").disabled = !pending.size || busy();
   $("apply").hidden = mode() === "files" || !!loading;
   $("pending").hidden = !pending.size;
@@ -326,7 +350,7 @@ function updatePlan() {
     lastEstimate = amount;
   } else {
     lastEstimate = 0;
-    $("counts").textContent = counts + " · " + size(root.size) + (loading ? "" : demo ? " · Sample" : " · " + (elapsed/1000).toFixed(2) + " s" + (writable() ? "" : " · Read only"));
+    $("counts").textContent = counts + " · " + size(root.size) + (loading ? "" : " · " + (elapsed/1000).toFixed(2) + " s" + (writable() ? "" : " · Read only"));
   }
   details();
 }
@@ -334,9 +358,8 @@ function updatePlan() {
 function queue(item) {
   if (!item || item.id <= 0 || busy() || modal.open || item.incomplete) return;
   if (covered(item)) return review();
-  if (mode() !== "demo" && !writable()) return notice("This folder is read-only. Use Choose folder in desktop Chrome or Edge to enable cleanup.");
-  dialog("Delete “" + item.name + "”?",[item.path,mode() === "demo" ?
-    "This is sample data. No real files will be deleted." : "This queues the item. Nothing is deleted until you review and confirm Apply."],
+  if (!writable()) return notice("This folder is read-only. Use Choose folder in desktop Chrome or Edge to enable cleanup.");
+  dialog("Delete “" + item.name + "”?",[item.path,"This queues the item. Nothing is deleted until you review and confirm Apply."],
     [["No"],["Yes",()=>{
       for (const [id, child] of pending) if (child.chain.includes(item.id)) pending.delete(id);
       pending.set(item.id,item);
@@ -354,8 +377,7 @@ function review() {
     }));
     return row;
   });
-  dialog("Pending deletions",[mode() === "demo" ? "Practice cleanup in this sample. Rescan to reset it." :
-    "Apply permanently deletes the listed items and their contents, bypassing Trash. This cannot be undone.",
+  dialog("Pending deletions",["Apply permanently deletes the listed items and their contents, bypassing Trash. This cannot be undone.",
     ...rows, size(pendingSize()) + " estimated · Actual space recovered may differ."],
     [["Cancel"],["Clear all",()=>{pending.clear();updatePlan();}],["Apply",apply,"danger"]]);
 }
@@ -363,7 +385,7 @@ async function apply() {
   const job = current;
   applying = true;
   try {
-    if (job.mode !== "demo" && await job.handle.requestPermission({mode:"readwrite"}) !== "granted") {
+    if (await job.handle.requestPermission({mode:"readwrite"}) !== "granted") {
       throw Error("Write access was not granted. No changes applied.");
     }
     $("choose").disabled = $("apply").disabled = true;
@@ -372,6 +394,8 @@ async function apply() {
   } catch (e) { applying=false; notice(e.message); }
 }
 
+$("native").onclick = () => nativeInstall();
+$("start").onclick = () => $("choose").click();
 $("choose").onclick = async () => {
   if (busy()) return;
   if (!window.showDirectoryPicker) return $("picker").click();
@@ -379,7 +403,14 @@ $("choose").onclick = async () => {
     const handle = await window.showDirectoryPicker({mode:"read"});
     scan({handle});
   } catch (e) {
-    if (e.name !== "AbortError") dialog("Couldn’t open this location",
+    if (accessBlocked(e)) return nativeInstall(true);
+    if (e.name === "AbortError") {
+      // Some pickers report both cancellation and sensitive locations as AbortError.
+      notice("If the browser blocked a drive, try the Mac app.");
+      $("notice").append(button("Install for Mac",()=>{notice("");nativeInstall(true);}));
+      return;
+    }
+    dialog("Couldn’t open this location",
       ["Try a smaller folder or open a read-only copy of the file list."],
       [["Cancel"],["Choose read-only",()=>$("picker").click(),"primary"]]);
   }
@@ -392,7 +423,6 @@ $("picker").onchange = e => {
 $("stop").onclick = stop;
 $("rescan").onclick = () => {
   if (current?.handle) scan({handle:current.handle});
-  else if (mode() === "demo") scan({demo:true});
 };
 $("copy-path").onclick = async () => {
   try { await navigator.clipboard.writeText($("path").textContent); notice("Relative path copied."); }
@@ -422,7 +452,7 @@ window.addEventListener("keydown",e=>{
   if (modal.open || applying) return;
   const mod = e.metaKey || e.ctrlKey;
   if (mod && e.key.toLowerCase() === "o") {e.preventDefault(); $("choose").click(); return;}
-  if (mod && e.key.toLowerCase() === "f" && !loading) {e.preventDefault(); $("query").focus();return;}
+  if (mod && e.key.toLowerCase() === "f" && current && !loading) {e.preventDefault(); $("query").focus();return;}
   if (e.target instanceof HTMLInputElement || e.repeat) return;
   if (e.key === "Escape") {
     if (loading) stop();
@@ -439,7 +469,7 @@ window.addEventListener("keydown",e=>{
   }
 });
 window.addEventListener("beforeunload",e=>{
-  if (applying || (pending.size && mode() !== "demo")) { e.preventDefault(); e.returnValue = true; }
+  if (applying || pending.size) { e.preventDefault(); e.returnValue = true; }
 });
 window.addEventListener("dragover",e=>{
   if (!e.dataTransfer.types.includes("Files")) return;
@@ -453,25 +483,29 @@ window.addEventListener("drop",async e=>{
   if (busy() || modal.open) return;
   try {
     const item = e.dataTransfer.items[0];
-    const handle = await item?.getAsFileSystemHandle?.();
+    if (!item?.getAsFileSystemHandle) return notice("Use Choose folder to scan in this browser.");
+    const handle = await item.getAsFileSystemHandle();
+    if (!handle) return nativeInstall(true);
     if (handle?.kind === "directory") return scan({handle});
-  } catch { /* Some browsers only provide folder access through the picker. */ }
+  } catch (error) {
+    if (accessBlocked(error) || error.name === "AbortError") return nativeInstall(true);
+  }
   notice("Drop one folder in desktop Chrome or Edge, or use Choose folder.");
 });
 $("info").onclick = ()=>{
   const link = el("a","All apps ↗");
   link.href = "/apps";
   dialog("Drive Viewer",[
-    "Choose a folder or drop one here. The sample drive is fictional. Your files and the scan results stay on your device.",
+    "Choose a folder or drop a drive or folder here. Your files and the scan results stay on your device.",
     "Each ring is one level deeper. Wider slices use more space. Click a folder to explore, a striped slice to list smaller items, or the center to go up. During a scan, click to pin a slice.",
     "Browsers may restrict drive roots and protected folders. Sizes are file lengths, including separate copies of linked files. Paths start at the selected folder. Drive capacity and free space are unavailable.",
     "In supported browsers, select a file or open a folder and press Delete to queue it. Review and confirm Apply to permanently delete. Avoid folders containing links to other locations. Other browsers offer read-only scans.",
-    link], [["Close"],["Try sample",()=>scan({demo:true})]]);
+    link], [["Close"],["Get the Mac app",()=>nativeInstall()]]);
 };
 let installPrompt;
 const standalone = matchMedia("(display-mode: standalone)");
 $("install").hidden = standalone.matches || !!navigator.standalone;
-$("install").setAttribute("aria-label","Install app");
+$("install").setAttribute("aria-label","Install web app");
 addEventListener("beforeinstallprompt",e=>{e.preventDefault();installPrompt=e;});
 addEventListener("appinstalled",()=>{$("install").hidden=true;});
 $("install").onclick=async()=>{
@@ -485,4 +519,3 @@ if ("serviceWorker" in navigator) {
     .then(()=>navigator.serviceWorker.ready).then(()=>{$("offline").textContent="Offline ready";})
     .catch(()=>{$("offline").textContent="Online only";});
 }
-scan({demo:true});

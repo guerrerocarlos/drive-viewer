@@ -2,7 +2,7 @@
 const nodes = [];
 const skipped = [];
 let skippedCount = 0;
-let source, sample;
+let source;
 let scanning = true;
 let lastFrame = 0;
 const start = performance.now();
@@ -111,48 +111,11 @@ function readFiles(files) {
   }
 }
 
-function example() {
-  const groups = [
-    ["Photos", 152.4, ["Travel", "Family", "Landscapes", "Portraits", "Exports", "Favorites"], "jpg"],
-    ["Movies", 96.8, ["Short films", "Footage", "Trailers", "Renders", "Clips"], "mov"],
-    ["Projects", 66.7, ["Studio", "Portfolio", "Archive", "Research", "Design system"], "zip"],
-    ["Music", 35.3, ["Albums", "Playlists", "Recordings", "Live"], "flac"],
-    ["Documents", 28.4, ["Work", "Personal", "Books", "Receipts"], "pdf"],
-    ["Design", 21.9, ["Mockups", "Brand", "Illustrations"], "psd"],
-    ["Archives", 16.7, ["Projects", "Backups", "Photos"], "zip"],
-    ["Downloads", 8.5, ["Installers", "Updates", "Fonts"], "dmg"],
-    ["Podcasts", 4.2, ["Design", "Technology", "History"], "mp3"],
-  ];
-  function split(parent, size, names, ext, depth) {
-    const weights = names.map((_, i) => (names.length - i) ** (1.1 + parent % 5 / 3));
-    const total = weights.reduce((a, b) => a + b);
-    let left = size;
-    names.forEach((name, i) => {
-      const amount = i === names.length - 1 ? left : Math.round(size * weights[i] / total);
-      left -= amount;
-      if (depth >= 4 || (depth > 1 && (i + parent) % 5 === 0)) {
-        const count = ext === "jpg" ? 30 : 5;
-        const bytes = Math.floor(amount / count);
-        for (let j = 0; j < count; j++) add(parent, name + "-" + (j+1) + "." + ext, false,
-          j === 0 ? amount - bytes * (count - 1) : bytes);
-      } else {
-        const id = add(parent, name, true);
-        const sub = depth === 1 ? ["2026", "2025", "2024", "2023"] :
-          depth === 2 ? ["Spring", "Summer", "Autumn", "Winter"] : ["Originals", "Edited", "Shared"];
-        split(id, amount, sub, ext, depth + 1);
-      }
-    });
-  }
-  for (const [name, gb, names, ext] of groups) split(add(0, name, true), Math.round(gb * 1e9), names, ext, 1);
-}
-
-async function scan({handle, files, demo}) {
+async function scan({handle, files}) {
   source = handle;
-  sample = demo === true;
-  const name = demo ? "Media SSD" : handle ? handle.name : files[0].webkitRelativePath.split("/")[0];
+  const name = handle ? handle.name : files[0].webkitRelativePath.split("/")[0];
   add(-1, name || "Selected folder", true);
-  if (demo) example();
-  else if (handle) await readDirectory(handle);
+  if (handle) await readDirectory(handle);
   else readFiles(files);
   for (const node of nodes) {
     if (!node.children) continue;
@@ -257,10 +220,10 @@ async function verify(parent, id) {
 
 async function visit(parent, id, remove) {
   const n = nodes[id];
-  const dir = sample ? !!n.children : await verify(parent, id);
+  const dir = await verify(parent, id);
   if (dir) for (const child of [...n.children]) await visit(dir, child, remove);
   if (!remove) return;
-  if (!sample) await parent.removeEntry(n.name);
+  await parent.removeEntry(n.name);
   n.deleted = true;
   for (let p = nodes[n.parent]; p; p = nodes[p.parent]) {
     if (dir) p.folders--;
@@ -269,7 +232,7 @@ async function visit(parent, id, remove) {
 }
 
 async function apply(ids, folder) {
-  if (scanning || (!sample && (!source || await source.queryPermission({mode:"readwrite"}) !== "granted"))) {
+  if (scanning || !source || await source.queryPermission({mode:"readwrite"}) !== "granted") {
     throw Error("Write access is required to apply deletions.");
   }
   const errors = [];
@@ -277,7 +240,7 @@ async function apply(ids, folder) {
     if (!nodes[id] || id <= 0) throw Error("Invalid deletion target");
     try {
       let parent = source;
-      if (!sample) for (const p of chain(id).slice(1,-1)) parent = await parent.getDirectoryHandle(nodes[p].name);
+      for (const p of chain(id).slice(1,-1)) parent = await parent.getDirectoryHandle(nodes[p].name);
       await visit(parent, id, false);
       await visit(parent, id, true);
     } catch (error) { errors.push(path(id) + " — " + error.message); }
@@ -294,5 +257,5 @@ self.onmessage = async ({data}) => {
     if (data.type === "scan") await scan(data);
     if (data.type === "view" && !scanning) view(data);
     if (data.type === "apply") await apply(data.ids, data.folder);
-  } catch (error) { postMessage({type:"error", message:error.message}); }
+  } catch (error) { postMessage({type:"error", name:error.name, message:error.message}); }
 };

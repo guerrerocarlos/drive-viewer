@@ -35,41 +35,46 @@ async function test(url) {
     const wait = (s,text)=>sel(s).filter({hasText:text}).first().waitFor();
     const row = text=>sel("#list .row").filter({hasText:text}).first();
     const confirm = label=>page.getByRole("button",{name:label,exact:true}).filter({visible:true}).last().click();
-    await wait("#counts","430.9 GB");
+    await wait("#start","Drag and Drop a Drive or Folder to visualize");
     await wait("#offline","Offline ready");
-    assert.equal(await sel("#list .row").count(),9);
+    assert.equal(await sel("#list .row").count(),0);
     assert.ok(await sel("#apply").isDisabled());
     assert.equal(await page.evaluate(()=>document.documentElement.scrollHeight),800);
     assert.equal(await page.evaluate(()=>new URL(document.querySelector('link[rel=manifest]').href).pathname),route+"/manifest.webmanifest");
-    const box = await sel("canvas").boundingBox();
-    await page.mouse.click(box.x+box.width/2 + Math.min(box.width,box.height)*0.18,box.y+box.height/2);
-    await wait("#crumbs","Photos");
-    await sel("#back").click();
-    await wait("#list","Movies");
-    await row("Projects").click();
-    await wait("#crumbs","Projects");
-    await sel("#parent").click();
-    await wait("#list","Movies");
-    await sel("#largest").click();
-    await wait("#results-title","Largest 200");
-    await sel("#query").fill("travel");
-    await wait("#list","Travel");
-    await sel("#contents").click();
-    await row("Movies").click();
-    await wait("#crumbs","Movies");
-    await sel("#delete").click();
-    await wait("#message","Media SSD/Movies");
-    await confirm("Yes");
-    await sel("#apply").click();
-    await confirm("Undo");
-    assert.ok(await sel("#apply").isDisabled());
-    await sel("#delete").click();
-    await confirm("Yes");
-    await sel("#apply").click();
-    await sel("#actions .danger").click();
-    await wait("#counts","334.1 GB");
-    assert.equal(await row("Movies").count(),0);
-    console.log("Sample, navigation, search, review and simulated cleanup passed");
+    if (process.env.SHOTS) await page.screenshot({path:process.env.SHOTS+"/empty.png"});
+    await page.evaluate(()=>{
+      navigator.clipboard.writeText = async text => { window.copied = text; };
+      window.showDirectoryPicker = async()=>{throw new DOMException("Can't open this folder because it contains system files","AbortError");};
+      window.testDrop = async reason => {
+        const event = new Event("drop",{cancelable:true});
+        const getAsFileSystemHandle = async()=>{
+          if (reason) throw new DOMException(reason,"NotAllowedError");
+          return window.fixture || null;
+        };
+        Object.defineProperty(event,"dataTransfer",{value:{items:[{getAsFileSystemHandle}]}});
+        window.dispatchEvent(event);
+      };
+    });
+    await sel("#start").click();
+    await wait("#message","system files");
+    const install = "brew install guerrerocarlos/tap/drive-viewer guerrerocarlos/tap/drive-viewer-app";
+    if (process.env.SHOTS) await page.screenshot({path:process.env.SHOTS+"/brew.png"});
+    await confirm("Copy command");
+    assert.equal(await page.evaluate(()=>window.copied),install);
+    await confirm("Close");
+    for (const reason of ["Access denied",""]) {
+      await page.evaluate(reason=>window.testDrop(reason),reason);
+      await wait("#message","system files");
+      await confirm("Close");
+    }
+    await page.evaluate(()=>{window.showDirectoryPicker=async()=>{throw new DOMException("Cancelled","AbortError");};});
+    await sel("#choose").click();
+    await wait("#notice","Install for Mac");
+    assert.ok(await sel("#modal").isHidden());
+    await sel("#notice button").click();
+    await wait("#message",install);
+    await confirm("Close");
+    console.log("Empty launch, blocked pickers, restricted drops and Homebrew command passed");
     // An isolated, temporary browser profile supplies the only writable test data.
     await page.evaluate(async()=>{
       const root = await navigator.storage.getDirectory();
@@ -88,13 +93,32 @@ async function test(url) {
       window.change = ()=>write(test,"keep.txt",10);
     });
     await page.evaluate(()=>{document.querySelector("#choose").click();queueMicrotask(()=>document.querySelector("#stop").click());});
-    await wait("#counts","334.1 GB");
-    await sel("#rescan").waitFor();
-    await sel("#choose").click();
+    await sel("#start").waitFor();
+    await page.evaluate(()=>window.testDrop());
     await wait("#counts","2 files · 1 folder");
-    assert.ok(await sel("#sample").isHidden());
+    assert.ok(await sel("#start").isHidden());
+    await page.evaluate(()=>window.testDrop("Access denied"));
+    await wait("#message","system files");
+    await confirm("Close");
+    await wait("#counts","2 files · 1 folder");
+    const box = await sel("canvas").boundingBox();
+    await page.mouse.click(box.x+box.width/2 + Math.min(box.width,box.height)*0.18,box.y+box.height/2);
+    await wait("#crumbs","Nested");
+    await sel("#back").click();
+    await wait("#list","keep.txt");
+    await sel("#largest").click();
+    await wait("#results-title","2 results");
+    await sel("#query").fill("large");
+    await wait("#list","large.bin");
+    await sel("#contents").click();
     await row("Nested").click();
     await wait("#list","large.bin");
+    await sel("#delete").click();
+    await wait("#message","Viewer-test/Nested");
+    await confirm("Yes");
+    await sel("#apply").click();
+    await confirm("Undo");
+    assert.ok(await sel("#apply").isDisabled());
     await sel("#delete").click();
     await confirm("Yes");
     assert.ok(await page.evaluate(async()=>!!await window.fixture.getDirectoryHandle("Nested")));
@@ -129,11 +153,14 @@ async function test(url) {
     } finally { await rm(fixture,{recursive:true}); }
     await page.context().setOffline(true);
     await page.reload();
-    await wait("#counts","430.9 GB");
+    await wait("#start","Drag and Drop a Drive or Folder to visualize");
     for (const width of [1024,791,768,390,320]) {
       await page.setViewportSize({width,height:800});
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
     }
+    await sel("#native").click();
+    await wait("#message",install);
+    assert.equal(await page.evaluate(()=>document.querySelector("dialog").scrollWidth <= document.querySelector("dialog").clientWidth),true);
     assert.deepEqual(problems,[]);
     console.log("Offline launch, responsive layout and network checks passed", url);
   } finally {await browser.close();}

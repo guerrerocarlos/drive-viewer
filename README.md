@@ -1,12 +1,22 @@
 # Drive Viewer
 
-[Open Drive Viewer in your browser](https://carlosguerrero.com/app/drive-viewer) or build the native Mac app below.
+[Open Drive Viewer in your browser](https://carlosguerrero.com/app/drive-viewer) or install the native Mac app below.
 
 The native macOS 14+ app is designed for exploring disk usage. It uses SwiftUI and Swift 6, with no external dependencies. Scans run locally, read filesystem metadata, and keep results in memory. Scanning and previewing changes leave your files untouched. Confirming Apply permanently deletes the items you queued.
 
+## Install on Apple Silicon
+
+On macOS 14 or later with [Homebrew](https://brew.sh), paste this command into Terminal.
+
+```sh
+brew install guerrerocarlos/tap/drive-viewer guerrerocarlos/tap/drive-viewer-app
+```
+
+Review the [formula](https://github.com/guerrerocarlos/homebrew-tap/blob/main/Formula/drive-viewer.rb) and [shortcut cask](https://github.com/guerrerocarlos/homebrew-tap/blob/main/Casks/drive-viewer-app.rb) if asked to trust them. The app is ad hoc signed and has no Apple notarization. Open Drive Viewer in Applications or run `drive-viewer`. To upgrade, quit the app and run `brew upgrade guerrerocarlos/tap/drive-viewer`.
+
 ## Web app
 
-Start with the interactive sample, or choose a folder. A web worker builds the map from file metadata and keeps the results in memory. File contents and names stay on your device. Once the footer says **Offline ready**, you can reopen the app without a connection. [Install Drive Viewer](https://carlosguerrero.com/app/drive-viewer/install) to run it in a separate window.
+Drop a drive or folder on the empty workspace, or click to choose a folder. If your browser blocks a protected drive, use **Get the Mac app** for installation instructions. A web worker builds the map from file metadata and keeps the results in memory. File contents and names stay on your device. Once the footer says **Offline ready**, you can reopen the app without a connection. Choose **Install web app** to run it in a separate window.
 
 Desktop Chrome and Edge support dropping a folder, rescanning and requesting write permission at the final **Apply** step. Review the relative paths carefully. Deletion bypasses Trash and can partially succeed if permissions or files change mid-operation. The app checks names, file sizes and modification times before removal. Avoid folders containing links to other locations. Browsers with only a directory file picker get read-only exploration. Empty folders may be absent in this mode.
 
@@ -34,6 +44,8 @@ swift test -c release
 ./build.sh
 open "dist/Drive Viewer.app"
 ```
+
+To package an Apple Silicon release, run `./Scripts/package-macos.sh` after a clean build. Publish the verified archive and `SHA256SUMS.txt` from `dist/` with the `drive-viewer-v<VERSION>` release in the public Homebrew tap, then update the formula and cask pins.
 
 The build script generates the icon and ad hoc signs the bundle for local use. It does not notarize the app. Open `Package.swift` in Xcode to work on the project. To launch directly into a scan when the app is closed, use `open "dist/Drive Viewer.app" --args --scan /Applications`.
 

@@ -31,7 +31,6 @@ nav{height:60px;gap:4px;border-bottom:1px solid var(--edge);padding:0 22px}
 #crumbs button:hover{color:var(--accent);background:#ffffff08}
 #crumbs svg{width:13px;color:#68738a}
 #crumbs .disk{width:20px;color:var(--accent);margin-right:3px}
-#sample{background:#233649;border:1px solid #334f64;color:#9addff;font-size:12px;font-weight:600;border-radius:18px;padding:4px 11px;white-space:nowrap}
 #notice{padding:10px 22px;background:#243047;color:#cef0ff;overflow-wrap:anywhere}
 .workspace{display:grid;grid-template-columns:minmax(0,1fr) clamp(360px,37%,510px);flex:1;min-height:440px}
 .plot{display:flex;flex-direction:column;min-width:0}
@@ -107,7 +106,6 @@ button.danger:hover:not(:disabled){background:#d34c4d}
  header .primary{font-size:13px;margin-left:0;padding:9px 11px}
  nav{padding:0 10px;height:51px;gap:0}
  .separator{margin-inline:3px}
- #sample{font-size:11px;padding:4px 7px}
  .workspace{display:flex;flex-direction:column}
  .plot-head{padding:13px 17px 0}
  #chart{height:clamp(275px,72vw,410px);min-height:0;flex:none}
@@ -140,3 +138,18 @@ button.danger:hover:not(:disabled){background:#d34c4d}
  aside{min-height:0}
  #notice{position:absolute;left:50%;transform:translateX(-50%);top:76px;z-index:3;border-radius:12px;box-shadow:0 5px 24px #0005;max-width:80vw}
 }
+
+main.empty :is(nav,.workspace,#details),main:not(.empty) :is(#start,#native){display:none}
+#start{flex:1;flex-direction:column;gap:12px;margin:clamp(16px,4vw,56px);border:2px dashed #354457;border-radius:24px;background:radial-gradient(ellipse at center,#152236,transparent 70%);white-space:normal;min-height:260px}
+#start:hover,#start:focus-visible{border-color:#568fcb;background-color:#152031}
+#start svg{width:88px;height:80px;color:var(--accent);margin-bottom:10px}
+#start strong{color:var(--ink);font-weight:650;font-size:clamp(21px,2.5vw,32px);line-height:1.2;letter-spacing:-.035em;text-wrap:balance}
+#start span{color:var(--accent);font-weight:500;font-size:16px}
+#native{padding:4px 0;color:var(--accent)}
+#native svg{width:16px}
+#notice button{margin-left:10px;color:var(--accent);padding:5px 9px}
+#drop{text-align:center;padding:18px}
+dialog:has(pre){width:min(740px,94vw)}
+dialog pre{background:#0d111a;padding:14px;border-radius:8px;overflow:auto;font-size:13px;user-select:all}
+@media(max-width:790px){#start{margin:16px}#notice button{margin:5px 0;display:block}}
+@media(min-width:791px){body:has(main.empty){height:100dvh}}

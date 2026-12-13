@@ -37,18 +37,26 @@
 <header>
   <img src="/app/drive-viewer/icon-192.png" alt="" width="42" height="42"><h1>Drive Viewer</h1><span id="version">v1.2.0</span>
   <div class="grow"></div>
-  <button id="install" class="subtle" hidden><svg><use href="#download"/></svg>Install app</button>
+  <button id="install" class="subtle" hidden><svg><use href="#download"/></svg>Install web app</button>
   <button id="info" class="icon" aria-label="How to use Drive Viewer" title="How to use Drive Viewer"><svg><use href="#help"/></svg></button>
   <button id="choose" class="primary"><svg><use href="#folder"/></svg>Choose folder</button>
   <input hidden type="file" id="picker" webkitdirectory multiple>
 </header>
-<main>
+<main class="empty">
+  <button id="start">
+    <svg aria-hidden="true" viewBox="0 0 88 80">
+      <path d="M10 52 20 23Q21 18 27 18H61Q67 18 68 23L78 52" fill="#1a3049"/>
+      <rect x="10" y="46" width="68" height="20" rx="7" fill="#152639"/>
+      <path d="M19 56h2m6 0h2M44 8v27m-9-9 9 9 9-9" stroke-width="3"/>
+    </svg>
+    <strong>Drag and Drop a Drive or Folder to visualize</strong>
+    <span>or click to choose a folder</span>
+  </button>
   <nav aria-label="Folder navigation">
     <button class="icon" id="back" title="Back" disabled><svg><use href="#left"/></svg></button>
     <button class="icon" id="forward" title="Forward" disabled><svg><use href="#right"/></svg></button>
     <button class="icon" id="parent" title="Enclosing folder" disabled><svg><use href="#up"/></svg></button>
     <span class="separator"></span><div id="crumbs"></div>
-    <span id="sample" hidden>Sample data</span>
     <button class="icon" title="Rescan" id="rescan" hidden><svg><use href="#refresh"/></svg></button>
     <button id="stop" hidden>Stop scan</button>
   </nav>
@@ -83,11 +91,20 @@
     <button id="pending" hidden></button>
     <button id="apply" disabled>Apply</button>
   </section>
-  <footer><span id="counts"></span><button id="errors" hidden></button><div class="grow"></div><span id="privacy"><svg><use href="#shield"/></svg>Local only</span><span id="offline"></span></footer>
+  <footer><button id="native" class="subtle"><svg><use href="#download"/></svg>Get the Mac app</button><span id="counts"></span><button id="errors" hidden></button><div class="grow"></div><span id="privacy"><svg><use href="#shield"/></svg>Local only</span><span id="offline"></span></footer>
 </main>
-<div id="drop" hidden>Drop a folder to scan it</div>
-<dialog id="modal">
-  <h2></h2>
+<div id="drop" hidden>Drop a drive or folder to visualize</div>
+<template id="brew">
+  <div>
+    <p>Paste this command into Terminal and press Return.</p>
+    <pre tabindex="0">brew install guerrerocarlos/tap/drive-viewer guerrerocarlos/tap/drive-viewer-app</pre>
+    <p>Requires Apple Silicon, macOS 14 or later and <a href="https://brew.sh/" target="_blank" rel="noopener">Homebrew</a>.</p>
+    <p>If Homebrew asks for trust, review the <a href="https://github.com/guerrerocarlos/homebrew-tap/blob/main/Formula/drive-viewer.rb" target="_blank" rel="noopener">formula</a> and <a href="https://github.com/guerrerocarlos/homebrew-tap/blob/main/Casks/drive-viewer-app.rb" target="_blank" rel="noopener">shortcut cask</a>. The app is ad hoc signed and has no Apple notarization.</p>
+    <p>Open Drive Viewer in Applications and select your drive. macOS may still require Full Disk Access for protected locations.</p>
+  </div>
+</template>
+<dialog id="modal" aria-labelledby="dialog-title">
+  <h2 id="dialog-title"></h2>
   <div id="message"></div>
   <div id="actions"></div>
 </dialog>
