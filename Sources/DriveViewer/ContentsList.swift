@@ -81,6 +81,8 @@ struct ContentsList: View {
                 }.id(filter)
             }
         }
+        .onChange(of: browser.folder) { searching = false }
+        .onChange(of: browser.selected) { searching = false }
         .task(id: filter) {
             browser.hovered = nil
             count = 200
@@ -114,13 +116,14 @@ struct ItemRow: View {
         let color = rowColor(fraction)
         let selected = browser.selected == id
         let hovering = browser.hovered == id
+        let pending = browser.plan.covering(id, in: browser.tree)
         Button { browser.open(id) } label: {
             HStack(spacing: 10) {
-                Image(systemName: item.icon).foregroundStyle(color).font(.system(size: 17))
+                Image(systemName: pending != nil ? "trash.fill" : item.icon).foregroundStyle(pending != nil ? .orange : color).font(.system(size: 17))
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
-                        Text(item.name).lineLimit(1).truncationMode(.middle)
+                        Text(item.name).strikethrough(pending != nil).lineLimit(1).truncationMode(.middle)
                             .fontWeight(.medium)
                         Spacer(minLength: 0)
                         Text(bytes(item.bytes)).fontWeight(.semibold).monospacedDigit().fixedSize()
@@ -155,6 +158,15 @@ struct ItemRow: View {
             }
             Button("Reveal in Finder") { browser.reveal(id) }
             Button("Copy Path") { browser.copyPath(id) }
+            Divider()
+            if pending == id {
+                Button("Undo Pending Deletion") { browser.plan.remove(id) }
+            } else if pending != nil {
+                Button("Review Pending Deletions…") { browser.reviewing = true }
+            } else {
+                Button("Delete…", role: .destructive) { browser.requestDelete(id) }
+                    .disabled(!browser.tree.canDelete(id))
+            }
         }
         .help(browser.tree.url(of: id).path)
     }

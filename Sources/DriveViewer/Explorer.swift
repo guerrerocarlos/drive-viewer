@@ -42,9 +42,11 @@ struct Explorer: View {
             details
             Divider()
             HStack(spacing: 12) {
-                Text("\(browser.current.files.formatted()) files")
-                Text("\(browser.current.folders.formatted()) folders")
-                Text(bytes(browser.current.bytes) + " on disk")
+                FreeSpace(browser: browser)
+                Divider().frame(height: 14)
+                Text("\(browser.current.files.formatted()) " + (browser.current.files == 1 ? "file" : "files"))
+                Text("\(browser.current.folders.formatted()) " + (browser.current.folders == 1 ? "folder" : "folders"))
+
                 Spacer()
                 if browser.tree.skipped > 0 {
                     Button { issues.toggle() } label: {
@@ -53,10 +55,28 @@ struct Explorer: View {
                     }.buttonStyle(.plain)
                     .popover(isPresented: $issues) { IssuesView(tree: browser.tree) }
                 }
-                Text(String(format: "Scanned in %.2f s", browser.tree.duration))
+                if browser.plan.ids.isEmpty {
+                    Text(String(format: "Scanned in %.2f s", browser.tree.duration))
+                }
             }.font(.callout).foregroundStyle(Color.muted).padding(.horizontal, 20).frame(height: 32)
         }
         .onChange(of: browser.folder) { grouped = nil }
+        .onChange(of: grouped) { browser.overGroup = grouped != nil }
+        .background(DeleteKeyHandler(browser: browser).frame(width: 0, height: 0))
+        .alert(item: $browser.deletePrompt) { prompt in
+            let item = browser.tree.entries[prompt.id]
+            return Alert(
+                title: Text("Delete “\(item.name)”?"),
+                message: Text(browser.tree.url(of: prompt.id).path + "\n\nThis adds the item to pending deletions. Nothing changes on disk until you confirm Apply."),
+                primaryButton: .destructive(Text("Yes")) {
+                    browser.plan.stage(prompt.id, in: browser.tree)
+                },
+                secondaryButton: .cancel(Text("No")))
+        }
+        .sheet(isPresented: $browser.reviewing) { DeleteReview(browser: browser) }
+        .alert("Deletion unavailable", isPresented: Binding(
+            get: { browser.deletionError != nil }, set: { if !$0 { browser.deletionError = nil } }
+        )) { Button("OK") { browser.deletionError = nil } } message: { Text(browser.deletionError ?? "") }
     }
 
     private var navigation: some View {
@@ -66,21 +86,29 @@ struct Explorer: View {
             IconButton("arrow.up", "Enclosing folder (⌘↑)", action: browser.up).disabled(browser.folder == 0)
             Divider().frame(height: 17).padding(.horizontal, 8)
             let path = browser.path
-            if path.count > 4 {
-                crumb(0)
-                chevron
-                Menu {
-                    ForEach(path.dropFirst().dropLast(2), id: \.self) { id in
-                        Button(browser.tree.entries[id].name) { browser.open(id) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    ForEach(path, id: \.self) { id in
+                        if id != 0 { chevron }
+                        crumb(id)
                     }
-                } label: { Image(systemName: "ellipsis") }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                }.fixedSize()
+                HStack(spacing: 4) {
+                    crumb(0)
+                    if path.count > 2 {
+                        chevron
+                        Menu {
+                            ForEach(path.dropFirst().dropLast(), id: \.self) { id in
+                                Button(browser.tree.entries[id].name) { browser.open(id) }
+                            }
+                        } label: { Image(systemName: "ellipsis") }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .accessibilityLabel("Hidden folders")
+                    }
+                    if browser.folder != 0 { chevron; crumb(browser.folder) }
+                }
             }
-            ForEach(path.suffix(path.count > 4 ? 2 : 4), id: \.self) { id in
-                if id != 0 { chevron }
-                crumb(id)
-            }
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
             Text(bytes(browser.current.bytes)).font(.system(size: 16, weight: .semibold).monospacedDigit())
                 .fixedSize().padding(.leading, 10)
         }.padding(.horizontal, 16).frame(height: 48)
@@ -119,18 +147,27 @@ struct Explorer: View {
                         Text("\(grouped.grouped.formatted()) smaller items").foregroundStyle(Color.muted)
                     }
                 }
-                Text(url.path).font(.callout).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.muted)
-                    .help(url.path)
+                HStack(spacing: 5) {
+                    Text(url.path).font(.callout).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.muted)
+                        .help(url.path)
+                    Button { browser.copyPath(id) } label: {
+                        Image(systemName: "doc.on.doc").font(.callout).foregroundStyle(Color.ice)
+                            .frame(width: 20, height: 18).contentShape(Rectangle())
+                    }.buttonStyle(.plain).help("Copy path").accessibilityLabel("Copy path")
+                }
             }
             Spacer()
             if browser.selected != nil {
                 IconButton("xmark.circle", "Clear selection") { browser.selected = nil }
             }
-            VStack(alignment: .trailing, spacing: 4) {
-                Text(bytes(grouped?.bytes ?? item.bytes)).fontWeight(.semibold)
-                Text(browser.share(id, group: grouped)).font(.callout).foregroundStyle(Color.muted)
-            }.monospacedDigit().fixedSize()
-            IconButton("doc.on.doc", "Copy path") { browser.copyPath(id) }
+            if !browser.plan.ids.isEmpty {
+                Button("\(browser.plan.ids.count) pending") { browser.reviewing = true }
+                    .buttonStyle(.plain).foregroundStyle(.orange).help("Review or undo pending deletions")
+            }
+            Button("Apply") { browser.reviewing = true }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+                .disabled(browser.plan.ids.isEmpty || browser.applying)
+                .help("Review pending deletions before applying them")
         }.padding(.horizontal, 20).frame(height: 64).background(Color.panel)
     }
 }

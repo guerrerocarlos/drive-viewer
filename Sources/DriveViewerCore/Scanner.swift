@@ -11,6 +11,8 @@ public struct Entry: Sendable {
     public internal(set) var folders = 0
     public internal(set) var children: [Int] = []
     public internal(set) var incomplete = false
+    var stamp = FileStamp()
+    var sharedBytes: Int64 = 0
     public var isFolder: Bool { kind == .folder }
 }
 
@@ -24,7 +26,9 @@ public struct ScanProgress: Sendable {
 }
 
 public struct Snapshot: Sendable {
+    public let id = UUID()
     public let root: URL
+    var physicalRoot: URL? = nil
     public let entries: [Entry]
     public let skipped: Int
     public let issues: [String]
@@ -79,9 +83,16 @@ public enum Scanner {
         var rootStat = stat()
         guard lstat(root.path, &rootStat) == 0 else { throw errorForErrno() }
 
+        // Foundation keeps aliases like /var even after resolving symlinks.
+        // Record the physical scan root for no-follow operations at Apply time.
+        let physicalRoot = realpath(root.path, nil).map { pointer in
+            defer { free(pointer) }
+            return URL(fileURLWithPath: String(cString: pointer), isDirectory: true)
+        }
         let startup = root.path == "/"
         let name = startup ? info.volumeName ?? "Startup Disk" : root.lastPathComponent
         var entries = [Entry(name: name, kind: .folder, parent: nil)]
+        entries[0].stamp = FileStamp(rootStat)
         var totals = ScanProgress()
         var issues = [String]()
         var linked = Set<ino_t>()
@@ -184,11 +195,13 @@ public enum Scanner {
                 default: kind = .special
                 }
                 var child = Entry(name: name, kind: kind, parent: id)
+                child.stamp = FileStamp(metadata)
                 if !child.isFolder {
                     child.files = 1
                     if kind != .duplicateLink {
                         child.bytes = max(0, metadata.st_blocks) * 512
                     }
+                    if kind == .file && metadata.st_nlink > 1 { child.sharedBytes = child.bytes }
                     totals.files += 1
                     totals.bytes += child.bytes
                 }
@@ -203,6 +216,7 @@ public enum Scanner {
             let item = entries[id]
             if let parent = item.parent {
                 entries[parent].bytes += item.bytes
+                entries[parent].sharedBytes += item.sharedBytes
                 entries[parent].files += item.files
                 entries[parent].folders += item.folders + (item.isFolder ? 1 : 0)
                 if item.incomplete { entries[parent].incomplete = true }
@@ -216,7 +230,7 @@ public enum Scanner {
             }
         }
         progress(totals)
-        return Snapshot(root: root, entries: entries, skipped: totals.skipped, issues: issues,
+        return Snapshot(root: root, physicalRoot: physicalRoot, entries: entries, skipped: totals.skipped, issues: issues,
                         duplicateLinks: duplicateLinks, duration: ProcessInfo.processInfo.systemUptime - start)
     }
 

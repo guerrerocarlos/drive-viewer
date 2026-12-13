@@ -5,6 +5,8 @@ struct RingChart: View {
     let browser: Browser
     @Binding var grouped: Sector?
     @State private var map: SpaceMap?
+    @State private var motion: MapMotion?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var overCenter = false
     @State private var pointing: Int?
 
@@ -23,16 +25,40 @@ struct RingChart: View {
                             browser.current.children.isEmpty
                                 ? "There are no visible items here." : "See the items in the list."))
                 } else if let map {
-                    rings(map, radius: radius, focus: focus, ancestors: ancestors)
+                    if let motion {
+                        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { time in
+                            let phase = motion.phase(at: time.date)
+                            Canvas(rendersAsynchronously: true) { context, _ in
+                                motion.draw(&context, radius: radius, phase: phase)
+                            }
+                        }.allowsHitTesting(false)
+                    } else {
+                        rings(map, radius: radius, focus: focus, ancestors: ancestors)
+                    }
                     hub(radius, focus: focus)
                 }
             }
             .frame(width: diameter, height: diameter)
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
         }
-        .onChange(of: [browser.folder, browser.levels], initial: true) {
-            map = SpaceMap(snapshot: browser.tree, folder: browser.folder, levels: browser.levels)
+        .onChange(of: [browser.folder, browser.levels], initial: true) { old, new in
+            let next = SpaceMap(snapshot: browser.tree, folder: browser.folder, levels: browser.levels)
+            motion = nil
+            if let map, !reduceMotion, old[1] == new[1], old[0] != new[0] {
+                motion = MapMotion(previous: map, next: next, from: old[0], to: new[0])
+            }
+            map = next
             grouped = nil
+        }
+        .onChange(of: browser.tree.id) {
+            motion = nil
+            grouped = nil
+            map = SpaceMap(snapshot: browser.tree, folder: browser.folder, levels: browser.levels)
+        }
+        .task(id: motion?.start) {
+            guard motion != nil else { return }
+            do { try await Task.sleep(for: .milliseconds(490)) } catch { return }
+            motion = nil
         }
     }
 
@@ -41,9 +67,12 @@ struct RingChart: View {
             VStack(spacing: 3) {
                 Image(systemName: overCenter && browser.folder != 0 ? "arrow.up" : browser.tree.entries[focus].icon)
                     .font(.system(size: max(12, radius * 0.061))).foregroundStyle(Color.ice)
-                Text(overCenter && browser.folder != 0 ? "Go up" : (grouped == nil ? browser.tree.entries[focus].name : "Small items"))
-                    .font(.system(size: max(11, radius * 0.047), weight: .medium))
-                    .lineLimit(1).truncationMode(.middle).foregroundStyle(Color.muted)
+                Text(
+                    overCenter && browser.folder != 0
+                        ? "Go up" : (grouped == nil ? browser.tree.entries[focus].name : "Small items")
+                )
+                .font(.system(size: max(11, radius * 0.047), weight: .medium))
+                .lineLimit(1).truncationMode(.middle).foregroundStyle(Color.muted)
                 Text(bytes(grouped?.bytes ?? browser.tree.entries[focus].bytes))
                     .font(.system(size: radius * 0.083, weight: .bold, design: .rounded))
                     .minimumScaleFactor(0.6).lineLimit(1)
@@ -58,7 +87,7 @@ struct RingChart: View {
         let folder = browser.folder
         let group = grouped
         return Canvas(rendersAsynchronously: true) { context, _ in
-            draw(
+            drawMap(
                 &context, map: map, radius: radius, focus: focus, folder: folder, group: group, ancestors: ancestors
             )
         }
@@ -84,34 +113,98 @@ struct RingChart: View {
         .accessibilityLabel("Space map. Use the contents list to explore folders and files.")
     }
 
-    private nonisolated func draw(
-        _ context: inout GraphicsContext, map: SpaceMap, radius: CGFloat,
-        focus: Int, folder: Int, group: Sector?, ancestors: Set<Int>
-    ) {
-        let center = CGPoint(x: radius, y: radius)
-        let step = radius * (1 - SpaceMap.hole) / Double(map.levels)
-        for i in 0..<map.levels {
-            let r = radius * SpaceMap.hole + step * (Double(i) + 0.5)
-            let circle = Path(ellipseIn: CGRect(x: radius - r, y: radius - r, width: 2 * r, height: 2 * r))
-            context.stroke(circle, with: .color(.white.opacity(0.035)), lineWidth: step - 3)
+}
+
+private struct MapMotion {
+    let start = Date()
+    let outer: SpaceMap
+    let inner: SpaceMap
+    let origin: Sector
+    let reverse: Bool
+
+    init?(previous: SpaceMap, next: SpaceMap, from: Int, to: Int) {
+        if let sector = previous.sectors.first(where: { $0.id == to && $0.grouped == 0 }) {
+            outer = previous
+            inner = next
+            origin = sector
+            reverse = false
+        } else if let sector = next.sectors.first(where: { $0.id == from && $0.grouped == 0 }) {
+            outer = next
+            inner = previous
+            origin = sector
+            reverse = true
+        } else {
+            return nil
         }
-        for s in map.sectors {
-            let r = radius * SpaceMap.hole + step * (Double(s.depth) + 0.5)
-            let gap = min((s.end - s.start) * 0.16, 1.1 / (2 * .pi * r))
+    }
+
+    func phase(at date: Date) -> Double {
+        let elapsed = min(1, max(0, date.timeIntervalSince(start) / 0.48))
+        return reverse ? 1 - elapsed : elapsed
+    }
+
+    func draw(_ context: inout GraphicsContext, radius: CGFloat, phase: Double) {
+        // Fade siblings first, then unwrap the selected arc as its descendants move inward.
+        let t = min(1, max(0, (phase - 0.16) / 0.84))
+        let zoom = t * t * (3 - 2 * t)
+        let fade = max(0, 1 - phase * 3.5)
+        if fade > 0 {
+            var background = context
+            background.opacity = fade
+            drawMap(&background, map: outer, radius: radius)
+        }
+        let step = radius * (1 - SpaceMap.hole) / Double(outer.levels)
+        let offset = origin.start * (1 - zoom)
+        let span = (origin.end - origin.start) * (1 - zoom) + zoom
+        if zoom < 1 {
+            let r = radius * SpaceMap.hole + step * (Double(origin.depth) + 0.5) * (1 - zoom)
             var arc = Path()
             arc.addArc(
-                center: center, radius: r,
-                startAngle: .degrees((s.start + gap) * 360 - 90),
-                endAngle: .degrees((s.end - gap) * 360 - 90), clockwise: false)
-            let active = s.grouped == 0 ? ancestors.contains(s.id) : s == group
-            var layer = context
-            let shade: Double = s.depth == 0 ? 1 : 0.95 - Double(s.variation) * 0.095 - Double(s.depth) * 0.045
-            layer.opacity = (focus == folder && group == nil) || active ? shade : shade * 0.43
-            let style = StrokeStyle(lineWidth: step - 2.4, dash: s.grouped == 0 ? [] : [3, 2])
-            layer.stroke(arc, with: .color(.sector(s.color)), style: style)
-            if active {
-                context.stroke(arc, with: .color(.white.opacity(s.id == focus ? 0.37 : 0.14)), style: style)
-            }
+                center: CGPoint(x: radius, y: radius), radius: r,
+                startAngle: .degrees(offset * 360 - 90), endAngle: .degrees((offset + span) * 360 - 90),
+                clockwise: false)
+            context.stroke(
+                arc, with: .color(.sector(origin.color).opacity(1 - zoom)),
+                lineWidth: (step - 2.4) * (1 - zoom))
+        }
+        var foreground = context
+        foreground.opacity = min(1, phase * 4)
+        foreground.clip(to: Path(ellipseIn: CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)))
+        drawMap(
+            &foreground, map: inner, radius: radius, offset: offset, span: span,
+            shift: (Double(origin.depth) + 1) * (1 - zoom))
+    }
+}
+
+private func drawMap(
+    _ context: inout GraphicsContext, map: SpaceMap, radius: CGFloat,
+    focus: Int = -1, folder: Int = -1, group: Sector? = nil, ancestors: Set<Int> = [],
+    offset: Double = 0, span: Double = 1, shift: Double = 0
+) {
+    let center = CGPoint(x: radius, y: radius)
+    let step = radius * (1 - SpaceMap.hole) / Double(map.levels)
+    for i in 0..<map.levels {
+        let r = radius * SpaceMap.hole + step * (Double(i) + 0.5)
+        let circle = Path(ellipseIn: CGRect(x: radius - r, y: radius - r, width: 2 * r, height: 2 * r))
+        context.stroke(circle, with: .color(.white.opacity(0.035)), lineWidth: step - 3)
+    }
+    for s in map.sectors {
+        let r = radius * SpaceMap.hole + step * (Double(s.depth) + 0.5 + shift)
+        if r - step / 2 >= radius { continue }
+        let gap = min((s.end - s.start) * span * 0.16, 1.1 / (2 * .pi * r))
+        var arc = Path()
+        arc.addArc(
+            center: center, radius: r,
+            startAngle: .degrees((offset + s.start * span + gap) * 360 - 90),
+            endAngle: .degrees((offset + s.end * span - gap) * 360 - 90), clockwise: false)
+        let active = s.grouped == 0 ? ancestors.contains(s.id) : s == group
+        var layer = context
+        let shade: Double = s.depth == 0 ? 1 : 0.95 - Double(s.variation) * 0.095 - Double(s.depth) * 0.045
+        layer.opacity *= (focus == folder && group == nil) || active ? shade : shade * 0.43
+        let style = StrokeStyle(lineWidth: step - 2.4, dash: s.grouped == 0 ? [] : [3, 2])
+        layer.stroke(arc, with: .color(.sector(s.color)), style: style)
+        if active {
+            context.stroke(arc, with: .color(.white.opacity(s.id == focus ? 0.37 : 0.14)), style: style)
         }
     }
 }

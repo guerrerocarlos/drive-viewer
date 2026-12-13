@@ -29,7 +29,7 @@ struct DriveViewerApp: App {
                 Button("Rescan") { model.rescan() }.keyboardShortcut("r")
                     .disabled(model.running || model.browser == nil)
                 Button("Stop Scan") { model.stop() }.keyboardShortcut(".")
-                    .disabled(!model.running)
+                    .disabled(model.destination == nil)
             }
             CommandMenu("Navigate") {
                 Button("Back") { model.browser?.goBack() }.keyboardShortcut("[")
@@ -77,7 +77,20 @@ final class Viewer {
     var stopping = false
     private var worker: Task<Snapshot, Error>?
     private var runID = UUID()
-    var running: Bool { destination != nil }
+    var running: Bool { destination != nil || browser?.applying == true }
+
+    private func mayLeaveScan() -> Bool {
+        guard !running else { return false }
+        guard let browser, !browser.plan.ids.isEmpty else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Discard pending deletions?"
+        alert.informativeText = "Leaving this scan will clear the list. Nothing will be deleted."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Discard")
+        guard alert.runModal() == .alertSecondButtonReturn else { return false }
+        browser.plan = DeletionPlan()
+        return true
+    }
 
     func refresh() {
         Task {
@@ -86,7 +99,7 @@ final class Viewer {
     }
 
     func home() {
-        guard !running else { return }
+        guard mayLeaveScan() else { return }
         browser = nil
         refresh()
     }
@@ -105,7 +118,7 @@ final class Viewer {
     }
 
     func scan(_ url: URL) {
-        guard !running else { return }
+        guard mayLeaveScan() else { return }
         let id = UUID()
         runID = id
         progress = ScanProgress()
@@ -143,7 +156,54 @@ final class Viewer {
 
 @MainActor @Observable
 final class Browser {
-    let tree: Snapshot
+    var tree: Snapshot
+    var plan = DeletionPlan()
+    var free: Int64?
+    var applying = false
+    var reviewing = false
+    var deletePrompt: DeletePrompt?
+    var deletionError: String?
+    var overGroup = false
+
+    func updateSpace() async {
+        let snapshot = tree
+        let available = await Task.detached(priority: .utility) { snapshot.availableSpace() }.value
+        if tree.id == snapshot.id && !applying { free = available }
+    }
+
+    func requestDelete(_ id: Int) {
+        guard !applying, !reviewing, deletePrompt == nil else { return }
+        guard tree.canDelete(id) else {
+            deletionError = "The scan root, protected locations, special files and incompletely scanned folders cannot be deleted."
+            return
+        }
+        if plan.covering(id, in: tree) != nil { reviewing = true; return }
+        deletePrompt = DeletePrompt(id: id)
+    }
+
+    func applyChanges() async {
+        guard reviewing, !plan.ids.isEmpty, !applying else { return }
+        applying = true
+        let original = tree
+        let changes = plan
+        let (result, available) = await Task.detached(priority: .userInitiated) {
+            let result = original.applying(changes)
+            return (result, result.tree.availableSpace())
+        }.value
+        let destination = path.last { !result.removed.contains($0) } ?? 0
+        back.removeAll { result.removed.contains($0) }
+        forward.removeAll { result.removed.contains($0) }
+        move(destination)
+        tree = result.tree
+        plan = DeletionPlan()
+        free = available
+        applying = false
+        reviewing = false
+        if !result.errors.isEmpty {
+            deletionError = "Removed \(result.removed.count) files and folders. Some items could not be deleted. Rescan to check the drive.\n\n" + result.errors.prefix(5).joined(separator: "\n\n")
+        }
+    }
+
     var folder = 0
     var back = [Int]()
     var forward = [Int]()

@@ -67,6 +67,7 @@ struct InfoView: View {
             Text("Reading the space map").font(.headline)
             Text("Each ring shows another level of folders and files. Wider slices use more disk space. Click a striped slice to list its smaller items.")
             Text("Point to inspect, click a folder to explore, or click the center to go up. Select a file to reveal it in Finder.")
+            Text("Press Delete on a file or folder to queue it. Use Apply to review the list, undo changes or permanently delete the items.")
             Text("Scans read metadata, including hidden items and package contents. Links to other locations and separate drives aren’t followed. Hard-linked data counts once.")
             Text("Totals show allocated file blocks. Shared APFS data, snapshots, filesystem overhead and unreadable folders can make them differ from drive usage.").foregroundStyle(.secondary)
         }
