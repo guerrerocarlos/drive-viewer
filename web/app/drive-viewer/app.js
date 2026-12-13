@@ -5,7 +5,7 @@ const number = n => n.toLocaleString();
 function size(n) {
   let u = 0;
   while (n >= 1000 && u < 5) { n /= 1000; u++; }
-  return n.toLocaleString(undefined,{maximumFractionDigits:n >= 100 ? 1 : 2}) + " " + ["B","KB","MB","GB","TB","PB"][u];
+  return n.toLocaleString(undefined,{maximumFractionDigits:2}) + " " + ["B","KB","MB","GB","TB","PB"][u];
 }
 function el(tag, text, cls) {
   const node = document.createElement(tag);
@@ -111,13 +111,12 @@ function scan(input) {
   $("rescan").hidden = true;
   $("map-title").textContent = "Scanning…";
   $("hint").textContent = "Reading folder…";
-  $("name").textContent = "Reading folder";
+  $("total").textContent = "0 B";
+  $("projection").hidden = true;
   $("crumbs").textContent = input.handle?.name || input.files?.[0]?.webkitRelativePath.split("/")[0] || "Selected folder";
   $("copy-path").disabled = true;
-  $("identity").classList.remove("queued");
-  $("detail-icon").classList.remove("queued");
   $("counts").textContent = "Starting scan…";
-  for (const id of ["errors", "controls", "savings", "pending", "delete", "results-title"]) $(id).hidden = true;
+  for (const id of ["errors", "controls", "pending", "delete", "results-title"]) $(id).hidden = true;
   $("list").replaceChildren();
   $("filter").hidden = true;
   $("details").inert = true;
@@ -131,8 +130,13 @@ function scan(input) {
   worker.onmessage = ({data}) => {
     if (job !== loading && job !== current) return;
     if (data.type === "error") return fail(job,data.message,accessBlocked(data));
+    if (data.type === "operation" && applying) {
+      $("operation").textContent = data.removing ? "Deleting…" : "Checking…";
+      $("operation-path").textContent = data.path;
+      return;
+    }
     if (data.type === "applied") {
-      applying = false;
+      finishApply();
       clearPlan();
       back.length = forward.length = 0;
       move(data.folder);
@@ -160,8 +164,7 @@ function fail(job, reason, blocked = false) {
     stop();
     if (blocked) return nativeInstall(true);
   } else if (job === current) {
-    applying = false;
-    $("choose").disabled = false;
+    finishApply();
     request();
   } else return;
   dialog("Drive Viewer", [reason, "Check folder access or choose another location."]);
@@ -288,11 +291,7 @@ function details() {
   $("hub").setAttribute("aria-label",scanning ? "Unpin" : selected != null ? "Clear selection" : "Go up one level");
   const target = pathItem();
   const queued = covered(target);
-  $("name").textContent = scanning && pinned == null ? "Reading folder" : target.name + (target.incomplete ? " · Partial" : "") + (queued ? " · Pending" : "");
   if ($("crumbs").title !== displayedPath()) crumbs();
-  $("identity").classList.toggle("queued",queued);
-  $("detail-icon").classList.toggle("queued",queued);
-  $("detail-icon").firstElementChild.setAttribute("href",target.folder ? "#folder" : "#file");
   $("delete").hidden = scanning || !writable() || target.id <= 0 || target.incomplete || queued;
   $("delete").title = "Queue deletion of " + target.name;
   $("hint").textContent = scanning ? (pinned == null ? "Click a slice to pin it while scanning" : "Pinned · Click the center to unpin") :
@@ -375,7 +374,7 @@ function render(data) {
 let lastEstimate = 0;
 function updatePlan() {
   const canEdit = writable() && !loading;
-  $("controls").hidden = $("savings").hidden = !canEdit;
+  $("controls").hidden = !canEdit;
   for (const id of ["undo","discard","apply","pending"]) $(id).disabled = !pending.size || busy();
   $("pending").hidden = !pending.size;
   $("pending").textContent = pending.size + " pending";
@@ -383,12 +382,19 @@ function updatePlan() {
   const counts = number(root.files) + (root.files === 1 ? " file · " : " files · ") + number(root.folders) + (root.folders === 1 ? " folder" : " folders");
   $("counts").textContent = counts + " · " + size(root.size) + (loading ? "" : " · " + (elapsed/1000).toFixed(2) + " s" + (writable() ? "" : " · Read only"));
   const amount = pendingSize();
-  const value = $("estimate");
-  value.textContent = size(amount);
-  if (canEdit && amount !== lastEstimate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    const direction = amount > lastEstimate ? 1 : -1;
-    value.animate([{transform:"translateY(" + direction*100 + "%)",opacity:0},
-      {transform:"translateY(0)",opacity:1}], {duration:320,easing:"ease-out"});
+  // Pending items span the entire scan, even when viewing a single subfolder.
+  const total = view.totalSize;
+  $("total").textContent = size(total);
+  const projection = $("projection");
+  projection.hidden = !pending.size;
+  if (pending.size) {
+    $("deduction").textContent = size(amount);
+    $("remaining").textContent = size(total-amount);
+    if (amount !== lastEstimate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const direction = amount > lastEstimate ? 1 : -1;
+      projection.animate([{transform:"translateY(" + direction*50 + "%)",opacity:0},
+        {transform:"translateY(0)",opacity:1}], {duration:280,easing:"ease-out"});
+    }
   }
   lastEstimate = amount;
   chart.queued.clear();
@@ -422,20 +428,29 @@ function review() {
   });
   dialog("Pending deletions",["Apply permanently deletes the listed items and their contents, bypassing Trash. This cannot be undone.",
     ...rows, size(pendingSize()) + " estimated · Actual space recovered may differ."],
-    [["Cancel"],["Discard all",discard],["Apply",apply,"danger"]]);
+    [["Cancel"],["Discard all",discard],["Apply",apply,"apply"]]);
+}
+$("progress").addEventListener("cancel",e=>e.preventDefault());
+function finishApply() {
+  applying = false;
+  $("progress").close();
+  $("choose").disabled = false;
 }
 async function apply() {
   const job = current;
   applying = true;
+  $("choose").disabled = true;
+  $("operation").textContent = "Waiting for write access…";
+  $("operation-path").textContent = job.handle.name;
+  $("progress").showModal();
   updatePlan();
   try {
     if (await job.handle.requestPermission({mode:"readwrite"}) !== "granted") {
       throw Error("Write access was not granted. No changes applied.");
     }
-    $("choose").disabled = $("apply").disabled = true;
-    $("map-title").textContent = "Applying changes…";
+    $("operation").textContent = "Checking…";
     job.worker.postMessage({type:"apply",ids:[...pending.keys()],folder});
-  } catch (e) { applying=false; updatePlan(); notice(e.message); }
+  } catch (e) { finishApply(); updatePlan(); notice(e.message); }
 }
 
 $("native").onclick = () => nativeInstall();

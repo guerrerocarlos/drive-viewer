@@ -87,11 +87,10 @@
       <div id="list" role="region" aria-label="Items by size"></div>
     </aside>
   </div>
-  <section id="details" aria-label="Item details">
-    <svg id="detail-icon"><use href="#folder"/></svg>
-    <div id="identity">
-      <strong id="name"></strong>
-      <div id="savings" role="status" hidden>Estimated savings <strong id="estimate">0 B</strong></div>
+  <section id="details" aria-label="Storage and cleanup">
+    <div id="balance" role="status" aria-atomic="true" title="Total data in the scanned location">
+      <strong id="total">0 B</strong>
+      <span id="projection" hidden>− <span id="deduction"></span> = <strong id="remaining"></strong></span>
     </div>
     <div class="grow"></div>
     <button class="icon" id="delete" title="Queue deletion" hidden><svg><use href="#trash"/></svg></button>
@@ -99,7 +98,7 @@
     <div id="controls" hidden>
       <button id="undo" disabled>Undo</button>
       <button id="discard" disabled>Discard all</button>
-      <button id="apply" disabled>Apply</button>
+      <button id="apply" class="apply" disabled>Apply</button>
     </div>
   </section>
   <footer><button id="native" class="subtle"><svg><use href="#download"/></svg>Get the Mac app</button><span id="counts"></span><button id="errors" hidden></button><div class="grow"></div><span id="privacy"><svg><use href="#shield"/></svg>Local only</span><span id="offline"></span></footer>
@@ -114,6 +113,11 @@
     <p>Open Drive Viewer in Applications and select your drive. macOS may still require Full Disk Access for protected locations.</p>
   </div>
 </template>
+<dialog id="progress" aria-labelledby="operation" aria-describedby="operation-path">
+  <div class="spinner" aria-hidden="true"></div>
+  <h2 id="operation"></h2>
+  <p id="operation-path" dir="auto" role="status"></p>
+</dialog>
 <dialog id="modal" aria-labelledby="dialog-title">
   <h2 id="dialog-title"></h2>
   <div id="message"></div>

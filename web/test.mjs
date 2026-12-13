@@ -108,6 +108,7 @@ async function test(url) {
         await writer.write(new Uint8Array(bytes));
         await writer.close();
       };
+      await sub.getDirectoryHandle("Inner",{create:true});
       await write(sub,"large.bin",123456);
       await write(test,"keep.txt",60);
       window.showDirectoryPicker = async()=>test;
@@ -117,12 +118,12 @@ async function test(url) {
     await page.evaluate(()=>{document.querySelector("#choose").click();queueMicrotask(()=>document.querySelector("#stop").click());});
     await sel("#start").waitFor();
     await page.evaluate(()=>window.testDrop());
-    await wait("#counts","2 files · 1 folder");
+    await wait("#counts","2 files · 2 folders");
     assert.ok(await sel("#start").isHidden());
     await page.evaluate(()=>window.testDrop("Access denied"));
     await wait("#message","system files");
     await confirm("Close");
-    await wait("#counts","2 files · 1 folder");
+    await wait("#counts","2 files · 2 folders");
     const box = await sel("canvas").boundingBox();
     await page.mouse.click(box.x+box.width/2 + Math.min(box.width,box.height)*0.18,box.y+box.height/2);
     await wait("#crumbs","Nested");
@@ -135,11 +136,14 @@ async function test(url) {
     await sel("#contents").click();
     await row("Nested").click();
     await wait("#list","large.bin");
-    assert.equal(await sel("#details #path, #details #copy-path").count(),0);
+    assert.equal(await sel("#details #path, #details #copy-path, #detail-icon, #name, #savings").count(),0);
+    await wait("#total","123.52 KB");
+    assert.ok(await sel("#projection").isHidden());
     const arcColor = () => sel("canvas").evaluate(canvas=>{
       const x = canvas.width/2+Math.min(canvas.width,canvas.height)*0.3;
       return [...canvas.getContext("2d").getImageData(x,canvas.height/2,1,1).data].slice(0,3);
     });
+    await page.mouse.move(5,5);
     const normal = await arcColor();
     const stage = async()=>{
       await sel("#delete").click();
@@ -150,7 +154,11 @@ async function test(url) {
     await sel("nav #copy-path").click();
     assert.equal(await page.evaluate(()=>window.copied),"Viewer-test/Nested/large.bin");
     await stage();
-    await wait("#details #savings","123.5 KB");
+    await wait("#projection","− 123.46 KB = 60 B");
+    const background = s=>sel(s).evaluate(el=>getComputedStyle(el).backgroundColor);
+    const green = await background("#apply");
+    assert.equal(green,"rgb(82, 223, 148)");
+    assert.equal(await sel("#projection").evaluate(el=>getComputedStyle(el).color),"rgb(88, 230, 155)");
     assert.doesNotMatch(await sel("#counts").innerText(),/savings/);
     assert.equal(await sel("#list .row.queued").count(),1);
     assert.deepEqual(await arcColor(),[72,75,80]);
@@ -160,7 +168,7 @@ async function test(url) {
     await row("keep.txt").click();
     await stage();
     await wait("#pending","2 pending");
-    await wait("#estimate","123.5 KB");
+    await wait("#projection","− 123.52 KB = 0 B");
     await row("Nested").click();
     await wait("#list","large.bin");
     await stage();
@@ -190,12 +198,13 @@ async function test(url) {
     await stage();
     await sel("#discard").click();
     assert.equal(await sel("#list .row.queued").count(),0);
-    await wait("#estimate","0 B");
+    assert.ok(await sel("#projection").isHidden());
+    await wait("#total","123.52 KB");
     for (const id of ["undo","apply","discard"]) assert.ok(await sel("#"+id).isDisabled());
     assert.deepEqual(await page.evaluate(async()=>(await Array.fromAsync(window.fixture.keys())).sort()),["Nested","keep.txt"]);
     await row("Nested").click();
     await wait("#list","large.bin");
-    console.log("Breadcrumb copying, staged colors, savings, nested undo and discard passed");
+    console.log("Breadcrumb copying, staged colors, projected totals, nested undo and discard passed");
     await sel("#delete").click();
     await wait("#message","Viewer-test/Nested");
     await confirm("Yes");
@@ -205,9 +214,38 @@ async function test(url) {
     await sel("#delete").click();
     await confirm("Yes");
     assert.ok(await page.evaluate(async()=>!!await window.fixture.getDirectoryHandle("Nested")));
+    await page.evaluate(()=>{window.fixture.requestPermission = async()=>"denied";});
     await sel("#apply").click();
-    await sel("#actions .danger").click();
+    assert.equal(await background("#actions .apply"),green);
+    await sel("#actions .apply").click();
+    await wait("#notice","Write access was not granted");
+    assert.ok(await sel("#progress").isHidden());
+    assert.ok(await sel("#apply").isEnabled());
+    await page.evaluate(()=>{
+      delete window.fixture.requestPermission;
+      window.operations = [];
+      const progress = document.querySelector("#progress");
+      new MutationObserver(()=>{
+        if (progress.open) window.operations.push([
+          document.querySelector("#operation").textContent,
+          document.querySelector("#operation-path").textContent,
+          progress.querySelector(".spinner").getBoundingClientRect().width > 0
+        ]);
+      }).observe(progress,{childList:true,subtree:true});
+    });
+    await sel("#apply").click();
+    await sel("#actions .apply").click();
     await wait("#counts","60 B");
+    await wait("#total","60 B");
+    assert.ok(await sel("#projection").isHidden());
+    assert.ok(await sel("#progress").isHidden());
+    const operations = await page.evaluate(()=>window.operations);
+    for (const label of ["Checking…","Deleting…"]) {
+      for (const target of ["Viewer-test/Nested","Viewer-test/Nested/Inner"]) {
+        assert.ok(operations.some(([op,path,spinner])=>op===label && path===target && spinner));
+      }
+    }
+    console.log("Write denial, green Apply, verification and deletion spinner passed");
     assert.deepEqual(await page.evaluate(async()=>Array.fromAsync(window.fixture.keys())),["keep.txt"]);
     await row("keep.txt").click();
     await page.keyboard.press("Delete");
@@ -215,8 +253,10 @@ async function test(url) {
     await confirm("Yes");
     await page.evaluate(()=>window.change());
     await sel("#apply").click();
-    await sel("#actions .danger").click();
+    await sel("#actions .apply").click();
     await wait("#message","File changed");
+    assert.ok(await sel("#progress").isHidden());
+    assert.ok(!await page.evaluate(()=>window.operations.some(([op,path])=>op==="Deleting…" && path.endsWith("keep.txt"))));
     await confirm("Close");
     assert.equal(await page.evaluate(async()=>(await (await window.fixture.getFileHandle("keep.txt")).getFile()).size),10);
     console.log("Real directory handles, staged removal, and changed file protection passed");
@@ -230,6 +270,7 @@ async function test(url) {
       await wait("#counts","Read only");
       await wait("#counts","2 files · 2 folders · 10 B");
       assert.ok(await sel("#apply").isHidden());
+      await wait("#total","10 B");
       await row("one").click();
       await wait("#list","local.txt");
       console.log("Read-only folder picker passed");

@@ -198,7 +198,7 @@ function view({folder, levels, query = "", largest = false, offset = 0, reading,
   });
   if (scanning && visible.has(-1)) rows.push({id: -1, color: -1});
   postMessage({type:"view", token, scanning, reading, elapsed, arcs, rows, count, filtered,
-    root: info(folder), crumbs: chain(folder).map(id => ({id, name:nodes[id].name})),
+    totalSize: nodes[0].size, root: info(folder), crumbs: chain(folder).map(id => ({id, name:nodes[id].name})),
     items:[...visible.values()], skippedCount, skipped: scanning ? [] : skipped});
 }
 
@@ -218,11 +218,22 @@ async function verify(parent, id) {
   if (file.size !== n.size || file.lastModified !== n.modified) throw Error("File changed since the scan");
 }
 
-async function visit(parent, id, remove) {
+// Report the folder being traversed, or the file when it was staged individually.
+let lastTarget;
+function reportOperation(id, remove, force = false) {
+  if (!force && lastTarget === id) return;
+  lastTarget = id;
+  postMessage({type:"operation", removing:remove, path:path(id)});
+}
+
+async function visit(parent, id, remove, top = true) {
   const n = nodes[id];
+  const target = top || n.children ? id : n.parent;
+  reportOperation(target,remove,top);
   const dir = await verify(parent, id);
-  if (dir) for (const child of [...n.children]) await visit(dir, child, remove);
+  if (dir) for (const child of [...n.children]) await visit(dir, child, remove, false);
   if (!remove) return;
+  if (dir) reportOperation(id,true);
   await parent.removeEntry(n.name);
   n.deleted = true;
   for (let p = nodes[n.parent]; p; p = nodes[p.parent]) {
