@@ -4,6 +4,7 @@ import DriveViewerCore
 struct Explorer: View {
     @Bindable var browser: Browser
     @State private var issues = false
+    @State private var breakdown = false
     @State private var grouped: Sector?
 
     var body: some View {
@@ -15,7 +16,20 @@ struct Explorer: View {
                     VStack(spacing: 0) {
                         HStack(spacing: 6) {
                             Text("Space map").font(.headline)
+                            Button { breakdown.toggle() } label: {
+                                Label("On disk", systemImage: "info.circle")
+                            }
+                            .buttonStyle(.plain).foregroundStyle(Color.ice).padding(.leading, 5)
+                            .popover(isPresented: $breakdown) { StorageBreakdown(browser: browser) }
                             Spacer()
+                            if let id = browser.tree.trashID {
+                                let trash = browser.tree.entries[id]
+                                Button(trash.incomplete ? "Trash · Partial" : "Trash · \(bytes(trash.bytes))") {
+                                    if trash.incomplete && trash.children.isEmpty { issues = true }
+                                    else { browser.open(id) }
+                                }
+                                .help(browser.tree.url(of: id).path).padding(.trailing, 6)
+                            }
                             Text("\(browser.levels) levels").foregroundStyle(Color.muted).monospacedDigit()
                             IconButton("minus.circle", "Show fewer levels") { browser.levels -= 1 }
                                 .disabled(browser.levels == 1)
@@ -142,7 +156,7 @@ struct Explorer: View {
             Image(systemName: item.icon).font(.system(size: 22)).foregroundStyle(Color.ice)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Text(item.name).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                    Text(item.displayName).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
                     if item.incomplete { Text("Partial").foregroundStyle(.orange) }
                     if item.kind == .duplicateLink { Text("Already counted").foregroundStyle(Color.muted) }
                     if item.kind == .symbolicLink { Text("Symbolic link").foregroundStyle(Color.muted) }
@@ -172,6 +186,44 @@ struct Explorer: View {
                 .disabled(browser.plan.ids.isEmpty || browser.applying)
                 .help("Review pending deletions before applying them")
         }.padding(.horizontal, 20).frame(height: 64).background(Color.panel)
+    }
+}
+
+private struct StorageBreakdown: View {
+    let browser: Browser
+
+    var body: some View {
+        let tree = browser.tree
+        let root = tree.entries[0]
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Storage breakdown").font(.headline)
+            if let capacity = tree.volumeCapacity, let free = browser.free {
+                LabeledContent("Used on drive", value: bytes(capacity - free))
+                LabeledContent("Free on drive", value: bytes(free))
+                let difference = capacity - free - root.bytes
+                if difference > 0 { LabeledContent("Used outside the map", value: bytes(difference)) }
+                Divider()
+            }
+            LabeledContent("Scanned on disk", value: bytes(root.bytes)).fontWeight(.semibold)
+            if let id = tree.trashID {
+                let trash = tree.entries[id]
+                LabeledContent("Outside Trash", value: bytes(root.bytes - trash.bytes))
+                LabeledContent(trash.incomplete ? "macOS Trash (partial)" : "macOS Trash",
+                               value: trash.incomplete && trash.files == 0 ? "Access limited" : bytes(trash.bytes))
+                Divider()
+                LabeledContent("File sizes outside Trash", value: bytes(root.fileBytes - trash.fileBytes))
+                if !trash.incomplete || trash.files > 0 {
+                    LabeledContent("File sizes in Trash", value: bytes(trash.fileBytes))
+                }
+            } else {
+                LabeledContent("File sizes", value: bytes(root.fileBytes))
+            }
+            Text("The map counts space allocated to files and folders. Even a small file can occupy a full allocation block. Browser scans add up file sizes.")
+            if root.incomplete {
+                Text("Unreadable contents are excluded. For protected folders, allow Drive Viewer Full Disk Access in System Settings → Privacy & Security, then reopen and rescan.")
+                    .foregroundStyle(.orange)
+            }
+        }.monospacedDigit().frame(width: 340).fixedSize(horizontal: false, vertical: true).padding(18)
     }
 }
 

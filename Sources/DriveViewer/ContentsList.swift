@@ -62,7 +62,7 @@ struct ContentsList: View {
                 Spacer()
             } else if ids.isEmpty {
                 Spacer()
-                Text(direct ? "No items" : "No matches").foregroundStyle(Color.muted)
+                Text(direct ? (browser.current.incomplete ? "Access limited" : "No items") : "No matches").foregroundStyle(Color.muted)
                 Spacer()
             } else {
                 ScrollView {
@@ -125,10 +125,11 @@ struct ItemRow: View {
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
-                        Text(item.name).strikethrough(pending != nil).lineLimit(1).truncationMode(.middle)
+                        Text(item.displayName).strikethrough(pending != nil).lineLimit(1).truncationMode(.middle)
                             .fontWeight(.medium)
                         Spacer(minLength: 0)
-                        Text(bytes(item.bytes)).fontWeight(.semibold).monospacedDigit().fixedSize()
+                        Text(item.isTrash && item.incomplete && item.files == 0 ? "Access limited" : bytes(item.bytes))
+                            .fontWeight(.semibold).monospacedDigit().fixedSize()
                     }
                     if rank == nil, let parent = item.parent {
                         Text(browser.tree.url(of: parent).path)

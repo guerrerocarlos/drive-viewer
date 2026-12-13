@@ -146,7 +146,7 @@ function scan(input, report = null) {
   $("crumbs").textContent = input.handle?.name || input.files?.[0]?.webkitRelativePath.split("/")[0] || "Selected folder";
   $("copy-path").disabled = true;
   $("counts").textContent = "Starting scan…";
-  for (const id of ["errors", "controls", "pending", "delete", "results-title"]) $(id).hidden = true;
+  for (const id of ["sizes", "trash-size", "errors", "controls", "pending", "delete", "results-title"]) $(id).hidden = true;
   $("list").replaceChildren();
   $("filter").hidden = true;
   $("details").inert = true;
@@ -197,7 +197,7 @@ function scan(input, report = null) {
       job.report = null;
     }
   };
-  worker.postMessage({type:"scan",...input});
+  worker.postMessage({type:"scan",mac,...input});
 }
 function fail(job, reason, blocked = false) {
   if (job === loading) {
@@ -268,7 +268,8 @@ function openItem(id) {
     navigate(item.group);
     offset = item.offset;
     request();
-  } else if (item.folder) navigate(id);
+  } else if (isTrash(item) && item.incomplete && !item.files) showSizes();
+  else if (item.folder) navigate(id);
   else {
     selected = selected === id ? null : id;
     details();
@@ -318,6 +319,36 @@ function crumbs() {
 }
 new ResizeObserver(() => { if ($("breadcrumb").clientWidth !== crumbWidth) crumbs(); }).observe($("breadcrumb"));
 
+function isTrash(item) { return item.id === view.trash?.id; }
+function displayName(item) { return isTrash(item) ? "macOS Trash" : item.name; }
+function displaySize(item) {
+  if (!isTrash(item) || !item.incomplete) return size(item.size);
+  return item.size ? "≥ " + size(item.size) : "Access limited";
+}
+function showSizes() {
+  const {trash,totalSize} = view;
+  const lines = ["This scan adds up " + size(totalSize) + " of readable files. Finder also counts space allocated to folders and unused space within each file’s disk blocks."];
+  if (trash) {
+    lines.push("Outside Trash · " + size(totalSize - trash.size), "macOS Trash · " + displaySize(trash));
+  }
+  if (view.trashBlocked || trash?.incomplete) {
+    lines.push("The browser couldn’t read all of macOS Trash. Unreadable files are excluded from the map.");
+  } else if (!trash && mac) {
+    lines.push("No macOS Trash folder was visible here. Scan the drive root to include Trash if the browser allows access.");
+  }
+  const actions = [["Close"]];
+  if (mac || trash || view.trashBlocked) {
+    lines.push("For space on disk and free space, scan the drive in Drive Viewer for Mac. If Trash is protected, allow Drive Viewer Full Disk Access in System Settings → Privacy & Security, then reopen and rescan.");
+    actions.push(["Download for Mac",()=>nativeInstall()]);
+  }
+  dialog("Why sizes differ",lines,actions);
+}
+$("sizes").onclick = showSizes;
+$("trash-size").onclick = () => {
+  if (!view.trash || (view.trash.incomplete && !view.trash.files)) showSizes();
+  else navigate(view.trash.id);
+};
+
 function details() {
   const item = focused();
   if (!item) return;
@@ -326,8 +357,8 @@ function details() {
   const isRoot = item.id === root;
   const ancestors = isRoot ? [] : [...item.chain.slice(item.chain.indexOf(root)+1),item.id];
   chart.highlight(ancestors);
-  $("hub-name").textContent = item.name;
-  $("hub-size").textContent = size(item.size);
+  $("hub-name").textContent = displayName(item);
+  $("hub-size").textContent = displaySize(item);
   $("hub-hint").textContent = scanning && pinned != null ? "Unpin" :
     isRoot ? (root ? "Go up" : "") : share(item.size);
   $("hub").disabled = scanning ? pinned == null : !root && selected == null;
@@ -335,9 +366,10 @@ function details() {
   const target = pathItem();
   const queued = covered(target);
   if ($("crumbs").title !== displayedPath()) crumbs();
-  $("delete").hidden = scanning || !writable() || target.id <= 0 || target.incomplete || queued;
+  $("delete").hidden = scanning || !writable() || target.id <= 0 || isTrash(target) || target.incomplete || queued;
   $("delete").title = "Queue deletion of " + target.name;
   $("hint").textContent = scanning ? (pinned == null ? "Click a slice to pin it while scanning" : "Pinned · Click the center to unpin") :
+    view.root.incomplete && !view.root.size ? "Access limited · See skipped items" :
     !view.root.size ? "No file data in this folder" :
     root ? "Click the center to go up · Select a file for details" :
     "Click a folder to explore · Select a file for details";
@@ -372,6 +404,10 @@ function render(data) {
   $("less").disabled = scanning || levels === 1;
   $("more").disabled = scanning || levels === 8;
   $("map-title").textContent = scanning ? (loading.report ? "Rescanning · " : "Scanning · ") + size(view.root.size) : "Space map";
+  $("sizes").hidden = scanning;
+  $("sizes").textContent = mac && !data.trash && !data.trashBlocked ? "File sizes & Trash ⓘ" : "File sizes ⓘ";
+  $("trash-size").hidden = scanning || (!data.trash && !data.trashBlocked);
+  $("trash-size").textContent = "Trash · " + (data.trash ? displaySize(data.trash) : "Access limited");
   $("contents").setAttribute("aria-pressed", !largest);
   $("largest").setAttribute("aria-pressed", largest);
   $("results-title").hidden = !(scanning || data.filtered || offset);
@@ -393,7 +429,7 @@ function render(data) {
     const marker = icon(item.folder ? "folder" : "file");
     row.style.setProperty("--item-color",color(hue));
     const text = el("span",null,"row-text");
-    text.append(el("b",item.name),el("strong",size(item.size)));
+    text.append(el("b",displayName(item)),el("strong",displaySize(item)));
     if (data.filtered) text.append(el("small",item.path.slice(0,-item.name.length-1),"subpath"));
     const bar = el("meter");
     bar.max = data.root.size || 1;
@@ -448,7 +484,7 @@ function updatePlan() {
 }
 
 function queue(item) {
-  if (!item || item.id <= 0 || busy() || modal.open || item.incomplete) return;
+  if (!item || item.id <= 0 || isTrash(item) || busy() || modal.open || item.incomplete) return;
   if (covered(item)) return review();
   if (!writable()) return notice("This folder is read-only. Use Choose folder in desktop Chrome or Edge to enable cleanup.");
   dialog("Delete “" + item.name + "”?",[item.path,"This queues the item. Nothing is deleted until you review and confirm Apply."],

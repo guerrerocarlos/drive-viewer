@@ -129,3 +129,29 @@ private func fixture(_ body: (URL) throws -> Void) throws {
     #expect(try tree.largest(in: 0, matching: "image-9999") == [10001])
     #expect(try tree.largest(in: 0, limit: 2) == [1, 2])
 }
+
+@Test func trashIsCountedOnceAndKeepsItsPath() throws {
+    try fixture { base in
+        let folder = base.appendingPathComponent(".Trashes/501")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("test")
+        try Data([1, 2, 3]).write(to: file)
+        try Data([4]).write(to: base.appendingPathComponent("keep"))
+        let tree = try Scanner.scan(base)
+        let id = try #require(tree.trashID)
+        #expect(tree.entries[id].displayName == "macOS Trash")
+        #expect(tree.url(of: id).lastPathComponent == ".Trashes")
+        #expect(!tree.canDelete(id))
+        #expect(tree.entries[id].fileBytes == 3)
+        #expect(tree.entries[0].fileBytes == 4)
+        #expect(try tree.largest(in: 0, matching: "macOS Trash") == [id])
+        var allocated: Int64 = 0
+        for url in [folder.deletingLastPathComponent(), folder, file] {
+            var info = stat()
+            #expect(lstat(url.path, &info) == 0)
+            allocated += info.st_blocks * 512
+        }
+        #expect(tree.entries[id].bytes == allocated)
+        #expect(tree.entries[0].files == 2)
+    }
+}

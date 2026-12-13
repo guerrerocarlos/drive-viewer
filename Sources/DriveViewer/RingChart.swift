@@ -69,7 +69,7 @@ struct RingChart: View {
                     .font(.system(size: max(12, radius * 0.061))).foregroundStyle(Color.ice)
                 Text(
                     overCenter && browser.folder != 0
-                        ? "Go up" : (grouped == nil ? browser.tree.entries[focus].name : "Small items")
+                        ? "Go up" : (grouped == nil ? browser.tree.entries[focus].displayName : "Small items")
                 )
                 .font(.system(size: max(11, radius * 0.047), weight: .medium))
                 .lineLimit(1).truncationMode(.middle).foregroundStyle(Color.muted)

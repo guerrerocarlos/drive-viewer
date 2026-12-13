@@ -27,13 +27,14 @@ public struct SpaceMap: Sendable {
         let levels = min(8, max(1, levels))
         self.levels = levels
         var result = [Sector]()
-        let total = Double(snapshot.entries[folder].bytes)
+        let focus = snapshot.entries[folder]
+        let total = Double(focus.bytes - focus.directoryBytes)
         func draw(_ id: Int, depth: Int, start: Double, color: Int, variation: Int) {
             guard depth < levels, total > 0 else { return }
             let entry = snapshot.entries[id]
-            let end = start + Double(entry.bytes) / total
+            let end = start + Double(entry.bytes - entry.directoryBytes) / total
             var angle = start
-            var remaining = entry.bytes
+            var remaining = entry.bytes - entry.directoryBytes
             for (index, child) in entry.children.enumerated() {
                 let item = snapshot.entries[child]
                 guard item.bytes > 0 else { break }

@@ -39,6 +39,7 @@ private func makeSample() throws -> URL {
     #expect(!FileManager.default.fileExists(atPath: tree.url(of: folder).path))
     #expect(try Data(contentsOf: root.appendingPathComponent("two")) == Data([2]))
     #expect(result.tree.entries[0].folders == 0)
+    #expect(result.tree.entries[0].fileBytes == 1)
     #expect(result.tree.entries[0].files == 1)
     #expect(try result.tree.entries[0].bytes == Scanner.scan(root).entries[0].bytes)
 }

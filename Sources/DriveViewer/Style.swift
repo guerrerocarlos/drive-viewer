@@ -24,7 +24,7 @@ func bytes(_ n: Int64) -> String {
     var index = 0
     while value >= 1000 && index < 5 { value /= 1000; index += 1 }
     let unit = ["B", "KB", "MB", "GB", "TB", "PB"][index]
-    return value.formatted(.number.precision(.fractionLength(0...(value >= 100 ? 1 : 2)))) + " " + unit
+    return value.formatted(.number.precision(.fractionLength(0...2))) + " " + unit
 }
 
 extension Entry {

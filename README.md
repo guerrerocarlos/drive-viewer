@@ -24,7 +24,7 @@ A failed item leaves its containing folders in place. The web app continues with
 
 Desktop Chrome and Edge support dropping a folder, rescanning and requesting write permission at the final **Apply** step. Review the relative paths carefully. Deletion bypasses Trash and can partially succeed if permissions or files change mid-operation. The app checks names, file sizes and modification times before removal. Avoid folders containing links to other locations. Browsers with only a directory file picker get read-only exploration. Empty folders may be absent in this mode.
 
-The browser can restrict access to drive roots and protected folders. It reports file lengths and paths relative to the selected folder. Estimated savings can differ from actual disk space recovered. Use the Mac app for allocated sizes, volume free space and Finder integration.
+Select **Trash** above the map to explore the drive’s visible macOS Trash. **File sizes** explains the gap between the browser total and the disk usage in Finder. The browser can restrict access to drive roots and protected folders. It reports file lengths and paths relative to the selected folder. Estimated savings can differ from actual disk space recovered. Use the Mac app for allocated sizes, volume free space and Finder integration.
 
 ### Web development
 
@@ -81,7 +81,8 @@ File identities and directory contents are checked again before removal. The res
 
 ## Understanding totals
 
-- The drive picker shows volume capacity and available space reported by macOS. The map totals allocated file blocks in decimal units. It includes hidden files, package contents and symbolic links themselves. It does not follow links inside the tree or descend onto other mounted filesystems.
+- The drive picker shows volume capacity and available space reported by macOS. Select **On disk** to compare file lengths, allocated space and macOS Trash. The map totals allocated file and folder blocks in decimal units. It includes hidden files, package contents and symbolic links themselves. It does not follow links inside the tree or descend onto other mounted filesystems.
+- Scan a drive root to see **macOS Trash** (`.Trashes`). The Trash shortcut opens the real folder. Readable items count once, and protected contents are excluded. The Trash container itself cannot be queued for deletion.
 - Files with multiple hard links are charged once, to the first path encountered. Duplicate links remain visible. On the startup disk the scanner also checks directory identities to avoid counting the writable Data volume twice.
-- APFS clones may share blocks, and snapshots, directory storage and filesystem overhead are outside the file totals. A file's displayed size is not a guarantee of how much space deleting it would recover.
+- APFS clones may share blocks, and snapshots and filesystem overhead can fall outside the map. A file's displayed size is not a guarantee of how much space deleting it would recover.
 - Scans are snapshots of a changing filesystem. A **skipped** indicator opens a sample of up to 40 affected paths and errors. Unreadable contents are excluded. For protected areas, you can grant Drive Viewer Full Disk Access under **System Settings → Privacy & Security**, then reopen it and rescan. Some system files can remain inaccessible.

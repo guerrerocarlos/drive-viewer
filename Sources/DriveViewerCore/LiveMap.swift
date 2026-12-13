@@ -46,7 +46,7 @@ struct LiveMapBuilder {
         }
     }
 
-    /// Each batch contains only the files just read directly inside 'folder'.
+    /// Each batch contains only the entries just read directly inside 'folder'.
     /// A folder scan can span several frames, including a very large flat folder.
     mutating func record(folder: Int, newEntries: Range<Int>, entries: inout [Entry]) {
         guard !newEntries.isEmpty else { return }
@@ -83,7 +83,7 @@ struct LiveMapBuilder {
             guard depth < Self.levels, let ranked = leaders[parent] else { return }
             let visible =
                 depth == 0 ? ranked.sorted() : ranked.prefix { Double(entries[$0].bytes) / total >= 0.003 }.sorted()
-            var remaining = entries[parent].bytes
+            var remaining = entries[parent].bytes - entries[parent].directoryBytes
             var angle = start
             for child in visible {
                 let entry = entries[child]
@@ -92,7 +92,7 @@ struct LiveMapBuilder {
                 let childPath = (path == "/" ? "/" : path + "/") + entry.name
                 let chain = ancestors.union([child])
                 items[child] = LiveMap.Item(
-                    id: child, name: entry.name, path: childPath, folder: entry.isFolder,
+                    id: child, name: entry.displayName, path: childPath, folder: entry.isFolder,
                     bytes: entry.bytes, color: hue, ancestors: chain)
                 sectors.append(
                     Sector(
@@ -114,7 +114,7 @@ struct LiveMapBuilder {
                 sectors.append(
                     Sector(
                         id: key, depth: depth, start: angle,
-                        end: start + Double(entries[parent].bytes) / total,
+                        end: angle + Double(remaining) / total,
                         color: hue, variation: 0, grouped: entries[parent].children.count - visible.count,
                         bytes: remaining))
             }

@@ -7,6 +7,10 @@ public struct Entry: Sendable {
     public let kind: Kind
     public let parent: Int?
     public internal(set) var bytes: Int64 = 0
+    public internal(set) var fileBytes: Int64 = 0
+    public internal(set) var directoryBytes: Int64 = 0
+    public internal(set) var isTrash = false
+    public var displayName: String { isTrash ? "macOS Trash" : name }
     public internal(set) var files = 0
     public internal(set) var folders = 0
     public internal(set) var children: [Int] = []
@@ -31,6 +35,8 @@ public struct Snapshot: Sendable {
     public let id = UUID()
     public let root: URL
     var physicalRoot: URL? = nil
+    public internal(set) var trashID: Int? = nil
+    public internal(set) var volumeCapacity: Int64? = nil
     public let entries: [Entry]
     public let skipped: Int
     public let issues: [String]
@@ -62,7 +68,10 @@ public struct Snapshot: Sendable {
                 // Children are ordered by total size, so smaller subtrees can't qualify.
                 if result.count == limit && item.bytes <= entries[result[limit - 1]].bytes { break }
                 if item.isFolder { stack.append(child) }
-                if query.isEmpty ? item.kind != .file : !item.name.localizedCaseInsensitiveContains(query) {
+                if query.isEmpty {
+                    guard item.kind == .file else { continue }
+                } else if !item.name.localizedCaseInsensitiveContains(query)
+                    && !(item.isTrash && item.displayName.localizedCaseInsensitiveContains(query)) {
                     continue
                 }
                 let position = result.firstIndex { entries[$0].bytes < item.bytes } ?? result.endIndex
@@ -79,7 +88,9 @@ public enum Scanner {
         let start = ProcessInfo.processInfo.systemUptime
         let root = location.standardizedFileURL.resolvingSymlinksInPath()
         guard root.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
-        let info = try root.resourceValues(forKeys: [.volumeIsLocalKey, .volumeNameKey, .isDirectoryKey])
+        let info = try root.resourceValues(forKeys: [
+            .volumeIsLocalKey, .volumeNameKey, .isDirectoryKey, .volumeURLKey, .volumeTotalCapacityKey,
+        ])
         guard info.volumeIsLocal != false else { throw CocoaError(.fileReadUnsupportedScheme) }
         guard info.isDirectory == true else { throw POSIXError(.ENOTDIR) }
         var rootStat = stat()
@@ -95,6 +106,9 @@ public enum Scanner {
         let name = startup ? info.volumeName ?? "Startup Disk" : root.lastPathComponent
         var entries = [Entry(name: name, kind: .folder, parent: nil)]
         entries[0].stamp = FileStamp(rootStat)
+        let capacity = info.volume?.path == root.path ? info.volumeTotalCapacity.map(Int64.init) : nil
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        var trashID: Int?
         var totals = ScanProgress()
         var issues = [String]()
         var linked = Set<ino_t>()
@@ -203,14 +217,21 @@ public enum Scanner {
                 }
                 var child = Entry(name: name, kind: kind, parent: id)
                 child.stamp = FileStamp(metadata)
-                if !child.isFolder {
-                    child.files = 1
-                    if kind != .duplicateLink {
-                        child.bytes = max(0, metadata.st_blocks) * 512
+                // Directory blocks can be substantial on drives with large allocation units.
+                // The selected root itself stays outside the sum of its contents.
+                if kind != .duplicateLink { child.bytes = max(0, metadata.st_blocks) * 512 }
+                totals.bytes += child.bytes
+                if child.isFolder {
+                    child.directoryBytes = child.bytes
+                    if (id == 0 && name == ".Trashes") || (name == ".Trash" && path == home) {
+                        child.isTrash = true
+                        trashID = entries.count
                     }
+                } else {
+                    child.files = 1
+                    if kind != .duplicateLink { child.fileBytes = max(0, metadata.st_size) }
                     if kind == .file && metadata.st_nlink > 1 { child.sharedBytes = child.bytes }
                     totals.files += 1
-                    totals.bytes += child.bytes
                 }
                 entries[id].children.append(entries.count)
                 entries.append(child)
@@ -227,6 +248,7 @@ public enum Scanner {
             if id.isMultiple(of: 1024) { try Task.checkCancellation() }
             let item = entries[id]
             if let parent = item.parent {
+                entries[parent].fileBytes += item.fileBytes
                 entries[parent].sharedBytes += item.sharedBytes
                 entries[parent].files += item.files
                 entries[parent].folders += item.folders + (item.isFolder ? 1 : 0)
@@ -240,7 +262,8 @@ public enum Scanner {
                 entries[id].children = sorted
             }
         }
-        return Snapshot(root: root, physicalRoot: physicalRoot, entries: entries, skipped: totals.skipped, issues: issues,
+        return Snapshot(root: root, physicalRoot: physicalRoot, trashID: trashID, volumeCapacity: capacity,
+                        entries: entries, skipped: totals.skipped, issues: issues,
                         duplicateLinks: duplicateLinks, duration: ProcessInfo.processInfo.systemUptime - start)
     }
 

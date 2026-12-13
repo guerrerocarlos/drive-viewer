@@ -81,3 +81,37 @@ assert.equal(attempts.length,1014);
 assert.equal(attempts.at(-1),"writable");
 assert.equal([...files.keys()].length,1013);
 console.log("1,013 simulated locked files retained, writable sibling removed and all failures listed");
+
+for (const mode of ["listed","hidden","missing","denied","partial","picker"]) {
+  await import("./app/drive-viewer/worker.js?trash-"+mode);
+  const trash = directory(".Trashes",[directory("501",[file("old")])]);
+  if (mode==="partial") trash.values = () => { throw new DOMException("Denied","NotAllowedError"); };
+  const listed = ["listed","partial"].includes(mode);
+  const root = directory("Test",listed ? [file("keep"),trash] : [file("keep")]);
+  let lookups = 0;
+  root.getDirectoryHandle = async (name,options)=>{
+    lookups++;
+    assert.equal(name,".Trashes");
+    assert.equal(options.create,false);
+    if (mode==="missing") throw new DOMException("Missing","NotFoundError");
+    if (mode==="denied") throw new DOMException("Denied","NotAllowedError");
+    return trash;
+  };
+  const input = mode==="picker" ? {files:[
+    {name:"keep",size:20,webkitRelativePath:"Test/keep"},
+    {name:"old",size:20,webkitRelativePath:"Test/.Trashes/501/old"}
+  ]} : {handle:root};
+  await send({type:"scan",mac:true,...input});
+  const result = frames.pop();
+  assert.equal(lookups,listed || mode==="picker" ? 0 : 1);
+  assert.equal(result.trashBlocked,mode==="denied");
+  assert.equal(result.skippedCount,["denied","partial"].includes(mode) ? 1 : 0);
+  const readable = ["listed","hidden","picker"].includes(mode);
+  assert.equal(result.totalSize,readable ? 40 : 20);
+  if (readable || listed) {
+    assert.equal(result.trash.path,"Test/.Trashes");
+    assert.equal(result.trash.size,readable ? 20 : 0);
+    assert.equal(result.trash.incomplete,!readable);
+  } else assert.equal(result.trash,null);
+}
+console.log("Listed, omitted, missing, denied, partial and picker Trash handling passed");

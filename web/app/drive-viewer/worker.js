@@ -2,7 +2,8 @@
 const nodes = [];
 const skipped = [];
 let skippedCount = 0;
-let source;
+let source, trashID;
+let trashBlocked = false;
 let scanning = true;
 let lastFrame = 0;
 const start = performance.now();
@@ -12,6 +13,7 @@ function add(parent, name, folder, size = 0, modified = 0) {
   const entry = { id, parent, name, size, modified, files: folder ? 0 : 1, folders: 0,
     depth: parent < 0 ? 0 : nodes[parent].depth + 1, children: folder ? [] : null };
   nodes.push(entry);
+  if (folder && parent === 0 && (name === ".Trashes" || (name === ".Trash" && trashID == null))) trashID = id;
   if (parent === -1) return id;
   nodes[parent].children.push(id);
   let child = entry;
@@ -63,7 +65,7 @@ function progress(id) {
   view({folder: 0, levels: 5, reading: path(id)});
 }
 
-async function readDirectory(root) {
+async function readDirectory(root, mac) {
   const stack = [[root, 0]];
   while (stack.length) {
     const [directory, parent] = stack.pop();
@@ -92,6 +94,19 @@ async function readDirectory(root) {
       report(parent, "", error);
     }
     if (batch.length) await flush();
+    // Some pickers omit hidden folders in enumeration. Only look up an existing
+    // directory inside the granted root, and never count an enumerated one twice.
+    if (mac && !parent && trashID == null && root.getDirectoryHandle) {
+      try {
+        const trash = await root.getDirectoryHandle(".Trashes", {create:false});
+        if (trash) stack.push([trash, add(0, trash.name, true)]);
+      } catch (error) {
+        if (!["NotFoundError","TypeMismatchError"].includes(error.name)) {
+          trashBlocked = true;
+          report(0, ".Trashes", error);
+        }
+      }
+    }
   }
 }
 
@@ -111,11 +126,11 @@ function readFiles(files) {
   }
 }
 
-async function scan({handle, files}) {
+async function scan({handle, files, mac}) {
   source = handle;
   const name = handle ? handle.name : files[0].webkitRelativePath.split("/")[0];
   add(-1, name || "Selected folder", true);
-  if (handle) await readDirectory(handle);
+  if (handle) await readDirectory(handle, mac);
   else readFiles(files);
   for (const node of nodes) {
     if (!node.children) continue;
@@ -135,7 +150,7 @@ function find(folder, query) {
     for (const id of nodes[stack.pop()].children) {
       const item = nodes[id];
       if (item.children) stack.push(id);
-      if (query ? !item.name.toLowerCase().includes(query) : item.children) continue;
+      if (query ? !item.name.toLowerCase().includes(query) && !(id === trashID && "macos trash".includes(query)) : item.children) continue;
       count++;
       if (matches.length === 200 && compare(id, matches[199]) >= 0) continue;
       let lo = 0, hi = matches.length;
@@ -198,6 +213,7 @@ function view({folder, levels, query = "", largest = false, offset = 0, reading,
   });
   if (scanning && visible.has(-1)) rows.push({id: -1, color: -1});
   postMessage({type:"view", token, scanning, reading, elapsed, arcs, rows, count, filtered,
+    trash: trashID == null ? null : info(trashID), trashBlocked,
     totalSize: nodes[0].size, root: info(folder), crumbs: chain(folder).map(id => ({id, name:nodes[id].name})),
     items:[...visible.values()], skippedCount, skipped: scanning ? [] : skipped});
 }
@@ -285,7 +301,7 @@ async function apply(ids, folder) {
   }
   const result = {files:0, folders:0, bytes:0, keptFolders:0, errors:[], blocked:new Set()};
   for (const id of ids) {
-    if (!nodes[id] || id <= 0) throw Error("Invalid deletion target");
+    if (!nodes[id] || id <= 0 || id === trashID) throw Error("Invalid deletion target");
     let parent = source;
     let opening = id;
     try {

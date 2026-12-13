@@ -82,7 +82,7 @@ private struct DeletionError: LocalizedError {
 
 extension Snapshot {
     public func canDelete(_ id: Int) -> Bool {
-        guard entries.indices.contains(id), id != 0, !entries[id].incomplete,
+        guard entries.indices.contains(id), id != 0, !entries[id].incomplete, !entries[id].isTrash,
             entries[id].kind != .special
         else { return false }
         let path = url(of: id).path
@@ -272,10 +272,10 @@ extension Snapshot {
         guard !removed.isEmpty else { return self }
         var updated = entries
         var changed = Set<Int>()
-        var linkSizes = [ino_t: Int64]()
+        var linkSizes = [ino_t: (allocated: Int64, logical: Int64)]()
         for id in removed {
             let item = entries[id]
-            if item.kind == .file && item.stamp.links > 1 { linkSizes[item.stamp.inode] = item.bytes }
+            if item.kind == .file && item.stamp.links > 1 { linkSizes[item.stamp.inode] = (item.bytes, item.fileBytes) }
             if let parent = item.parent, !removed.contains(parent) { changed.formUnion(ancestors(of: parent)) }
         }
         if !linkSizes.isEmpty {
@@ -283,8 +283,8 @@ extension Snapshot {
                 if let size = linkSizes.removeValue(forKey: entries[id].stamp.inode) {
                     let item = entries[id]
                     updated[id] = Entry(
-                        name: item.name, kind: .file, parent: item.parent, bytes: size,
-                        files: 1, stamp: item.stamp, sharedBytes: size)
+                        name: item.name, kind: .file, parent: item.parent, bytes: size.allocated,
+                        fileBytes: size.logical, files: 1, stamp: item.stamp, sharedBytes: size.allocated)
                     changed.formUnion(ancestors(of: id).dropLast())
                 }
             }
@@ -295,13 +295,15 @@ extension Snapshot {
                     ? updated[$0].name < updated[$1].name : updated[$0].bytes > updated[$1].bytes
             }
             updated[id].children = children
-            updated[id].bytes = children.reduce(0) { $0 + updated[$1].bytes }
+            updated[id].bytes = children.reduce(entries[id].directoryBytes) { $0 + updated[$1].bytes }
+            updated[id].fileBytes = children.reduce(0) { $0 + updated[$1].fileBytes }
             updated[id].sharedBytes = children.reduce(0) { $0 + updated[$1].sharedBytes }
             updated[id].files = children.reduce(0) { $0 + updated[$1].files }
             updated[id].folders = children.reduce(0) { $0 + updated[$1].folders + (updated[$1].isFolder ? 1 : 0) }
         }
         return Snapshot(
-            root: root, physicalRoot: physicalRoot, entries: updated, skipped: skipped, issues: issues,
+            root: root, physicalRoot: physicalRoot, trashID: trashID.flatMap { removed.contains($0) ? nil : $0 },
+            volumeCapacity: volumeCapacity, entries: updated, skipped: skipped, issues: issues,
             duplicateLinks: duplicateLinks, duration: duration)
     }
 }

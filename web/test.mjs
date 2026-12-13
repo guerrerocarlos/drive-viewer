@@ -299,6 +299,37 @@ async function test(url) {
     assert.deepEqual(await page.evaluate(()=>Array.fromAsync(window.group.keys())),["changed"]);
     assert.ok(await sel("#apply").isDisabled());
     console.log("Verified sibling removal, retained parent and refreshed total passed");
+    await sel("#sizes").click();
+    await wait("#message","readable files");
+    await confirm("Close");
+    await page.evaluate(async()=>{
+      const trash = await window.fixture.getDirectoryHandle(".Trashes",{create:true});
+      const user = await trash.getDirectoryHandle("501",{create:true});
+      const file = await user.getFileHandle("old.txt",{create:true});
+      const writer = await file.createWritable();
+      await writer.write("old");
+      await writer.close();
+    });
+    await sel("#rescan").click();
+    await wait("#total","19 B");
+    await wait("#trash-size","Trash · 3 B");
+    await wait("#list","macOS Trash");
+    for (const width of [791,390,320,1220]) {
+      await page.setViewportSize({width,height:800});
+      assert.ok(await sel(".plot-head").evaluate(head=>head.scrollWidth <= head.clientWidth));
+    }
+    await sel("#sizes").click();
+    await wait("#message","Outside Trash · 16 B");
+    await confirm("Close");
+    await sel("#trash-size").click();
+    await wait("#list","501");
+    await wait("#crumbs",".Trashes");
+    assert.ok(await sel("#delete").isHidden());
+    await page.keyboard.press("Delete");
+    assert.ok(await sel("#modal").isHidden());
+    await row("501").click();
+    await wait("#list","old.txt");
+    console.log("Trash size, navigation, real paths and container protection passed");
     const fixture = await mkdtemp(join(tmpdir(), "viewer-"));
     try {
       for (const name of ["one","two"]) {

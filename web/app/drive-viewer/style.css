@@ -38,7 +38,13 @@ nav{height:60px;gap:4px;border-bottom:1px solid var(--edge);padding:0 22px}
 .plot{display:flex;flex-direction:column;min-width:0}
 .plot-head{gap:9px;padding:16px 26px 8px}
 h2{font-size:15px;letter-spacing:-.25px}
-.plot-head button{border:1px solid #42495a;border-radius:50%;width:25px;height:25px;font-size:17px;line-height:1}
+.plot-head .icon{border:1px solid #42495a;border-radius:50%;width:25px;height:25px;font-size:17px;line-height:1}
+#sizes,#trash-size{font-size:12px;padding:5px 8px;color:var(--accent)}
+@media(max-width:480px),(min-width:791px) and (max-width:900px){
+ .plot-head:has(#sizes:not([hidden])) #map-title{display:none}
+ .plot-head:has(#trash-size:not([hidden])){gap:5px}
+}
+@media(max-width:365px){.plot-head:has(#trash-size:not([hidden])) #levels{display:none}}
 #chart{position:relative;display:grid;place-items:center;flex:1;min-height:325px}
 canvas{position:absolute;inset:0;display:block;width:100%;height:100%}
 #hub{position:relative;display:flex;flex-direction:column;border-radius:50%;aspect-ratio:1;gap:3px;padding:0 6px;overflow:hidden;justify-content:center;line-height:1.25;background:transparent}
