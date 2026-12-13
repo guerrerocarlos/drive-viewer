@@ -126,7 +126,7 @@ final class Viewer {
         let task = Task.detached(priority: .userInitiated) {
             try Scanner.scan(url) { update in
                 Task { @MainActor in
-                    if self.runID == id && self.running { self.progress = update }
+                    if self.runID == id && self.destination != nil { self.progress = update }
                 }
             }
         }

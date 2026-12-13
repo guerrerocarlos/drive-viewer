@@ -176,10 +176,11 @@ private struct MapMotion {
     }
 }
 
-private func drawMap(
+func drawMap(
     _ context: inout GraphicsContext, map: SpaceMap, radius: CGFloat,
     focus: Int = -1, folder: Int = -1, group: Sector? = nil, ancestors: Set<Int> = [],
-    offset: Double = 0, span: Double = 1, shift: Double = 0
+    offset: Double = 0, span: Double = 1, shift: Double = 0,
+    growth: LiveGrowth? = nil, fraction: Double = 1
 ) {
     let center = CGPoint(x: radius, y: radius)
     let step = radius * (1 - SpaceMap.hole) / Double(map.levels)
@@ -191,13 +192,17 @@ private func drawMap(
     for s in map.sectors {
         let r = radius * SpaceMap.hole + step * (Double(s.depth) + 0.5 + shift)
         if r - step / 2 >= radius { continue }
-        let gap = min((s.end - s.start) * span * 0.16, 1.1 / (2 * .pi * r))
+        let initial = growth?.origins[s.id]
+        let start = s.start + ((initial?.lowerBound ?? s.start) - s.start) * (1 - fraction)
+        let end = s.end + ((initial?.upperBound ?? s.end) - s.end) * (1 - fraction)
+        guard end > start else { continue }
+        let gap = min((end - start) * span * 0.16, 1.1 / (2 * .pi * r))
         var arc = Path()
         arc.addArc(
             center: center, radius: r,
-            startAngle: .degrees((offset + s.start * span + gap) * 360 - 90),
-            endAngle: .degrees((offset + s.end * span - gap) * 360 - 90), clockwise: false)
-        let active = s.grouped == 0 ? ancestors.contains(s.id) : s == group
+            startAngle: .degrees((offset + start * span + gap) * 360 - 90),
+            endAngle: .degrees((offset + end * span - gap) * 360 - 90), clockwise: false)
+        let active = s.grouped == 0 || s.id < 0 ? ancestors.contains(s.id) : s == group
         var layer = context
         let shade: Double = s.depth == 0 ? 1 : 0.95 - Double(s.variation) * 0.095 - Double(s.depth) * 0.045
         layer.opacity *= (focus == folder && group == nil) || active ? shade : shade * 0.43

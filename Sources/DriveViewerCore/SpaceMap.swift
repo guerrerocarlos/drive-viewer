@@ -18,6 +18,11 @@ public struct SpaceMap: Sendable {
     public static let hole = 0.30
     public static let minimumShare = 0.0015
 
+    init(sectors: [Sector], levels: Int) {
+        self.sectors = sectors
+        self.levels = levels
+    }
+
     public init(snapshot: Snapshot, folder: Int, levels: Int) {
         let levels = min(8, max(1, levels))
         self.levels = levels

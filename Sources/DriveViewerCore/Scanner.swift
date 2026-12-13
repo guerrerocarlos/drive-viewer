@@ -22,6 +22,8 @@ public struct ScanProgress: Sendable {
     public var bytes: Int64 = 0
     public var skipped = 0
     public var path = ""
+    public var preview = LiveMap.empty
+    public var finishing = false
     public init() {}
 }
 
@@ -100,6 +102,7 @@ public enum Scanner {
         var pending = [(0, root.path)]
         var visited = Set<ino_t>()
         var lastUpdate = start
+        var live = LiveMapBuilder()
 
         func skip(_ path: String, _ error: Error, parent: Int) {
             entries[parent].incomplete = true
@@ -135,12 +138,16 @@ public enum Scanner {
                 guard visited.insert(current.st_ino).inserted else { continue }
             }
             totals.path = path
+            var batchStart = entries.count
             var first = true
             while true {
-                if first || entries.count.isMultiple(of: 256) {
+                if first || entries.count.isMultiple(of: 32) {
                     try Task.checkCancellation()
                     let now = ProcessInfo.processInfo.systemUptime
-                    if now - lastUpdate >= 0.12 {
+                    if now - lastUpdate >= 0.20 {
+                        live.record(folder: id, newEntries: batchStart..<entries.count, entries: &entries)
+                        batchStart = entries.count
+                        totals.preview = live.frame(root: root, entries: entries)
                         progress(totals)
                         lastUpdate = now
                     }
@@ -208,14 +215,18 @@ public enum Scanner {
                 entries[id].children.append(entries.count)
                 entries.append(child)
             }
+            live.record(folder: id, newEntries: batchStart..<entries.count, entries: &entries)
         }
 
-        // Parents always precede their descendants. Accumulate and sort bottom-up.
+        totals.preview = live.frame(root: root, entries: entries)
+        totals.finishing = true
+        progress(totals)
+
+        // Bytes have already been accumulated by batch. Finish counts and sort bottom-up.
         for id in entries.indices.reversed() {
             if id.isMultiple(of: 1024) { try Task.checkCancellation() }
             let item = entries[id]
             if let parent = item.parent {
-                entries[parent].bytes += item.bytes
                 entries[parent].sharedBytes += item.sharedBytes
                 entries[parent].files += item.files
                 entries[parent].folders += item.folders + (item.isFolder ? 1 : 0)
@@ -229,7 +240,6 @@ public enum Scanner {
                 entries[id].children = sorted
             }
         }
-        progress(totals)
         return Snapshot(root: root, physicalRoot: physicalRoot, entries: entries, skipped: totals.skipped, issues: issues,
                         duplicateLinks: duplicateLinks, duration: ProcessInfo.processInfo.systemUptime - start)
     }

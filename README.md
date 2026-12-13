@@ -22,6 +22,10 @@ The build script generates the icon and ad hoc signs the bundle for local use. I
 4. **Largest Files** shows up to 200 regular files across the current subtree. **⌘F** searches names across the same subtree and returns the largest 200 matching folders and files. Clear the field to return to browsing.
 5. Click a file to select it. **⇧⌘F** reveals the selected file or current folder in Finder. Right-click a row to reveal it or copy its path. Use **⌘R** to rescan the original location, or **⌘D** to choose a drive.
 
+## Live scanning
+
+The map grows as the scanner finds files. Hover over a slice or a row in **Largest so far** to inspect it, or click to pin its size and path. Click the center or the unpin button to release it. The live preview shows up to five levels, grouping smaller items into striped slices. Sizes and rankings reflect the data found so far. The completed map sorts folders by size and enables navigation and deletion. Very short scans may go straight to the results.
+
 ## Preview and apply deletions
 
 Press **Delete** while inspecting a file or folder, or right-click its row and choose **Delete…**. Check the exact path before choosing **Yes**. The item stays on disk and is marked in the list. Queuing a parent replaces pending entries inside it so their sizes count once.

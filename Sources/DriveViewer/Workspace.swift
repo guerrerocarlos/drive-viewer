@@ -4,6 +4,7 @@ import DriveViewerCore
 struct Workspace: View {
     let model: Viewer
     @State private var dropping = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var info = false
 
     var body: some View {
@@ -31,13 +32,18 @@ struct Workspace: View {
             .padding(.leading, 90).padding(.trailing, 16).frame(height: 48)
             .overlay { Text("Drive Viewer").font(.system(size: 14, weight: .semibold)) }
             Rectangle().fill(Color.divider).frame(height: 1)
-            if let url = model.destination {
-                ScanView(model: model, url: url)
-            } else if let browser = model.browser {
-                Explorer(browser: browser).id(ObjectIdentifier(browser))
-            } else {
-                DrivePicker(model: model)
+            ZStack {
+                if let url = model.destination {
+                    ScanView(model: model, url: url)
+                        .transition(.opacity)
+                } else if let browser = model.browser {
+                    Explorer(browser: browser).id(ObjectIdentifier(browser))
+                        .transition(.opacity)
+                } else {
+                    DrivePicker(model: model)
+                }
             }
+            .animation(reduceMotion || model.running ? nil : .easeInOut(duration: 0.22), value: model.destination)
         }
         .background(Color.base)
         .ignoresSafeArea(.container, edges: .top)
@@ -65,6 +71,7 @@ struct InfoView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Reading the space map").font(.headline)
+            Text("While scanning, click a slice or list row to pin its size and path. Click the center to unpin.")
             Text("Each ring shows another level of folders and files. Wider slices use more disk space. Click a striped slice to list its smaller items.")
             Text("Point to inspect, click a folder to explore, or click the center to go up. Select a file to reveal it in Finder.")
             Text("Press Delete on a file or folder to queue it. Use Apply to review the list, undo changes or permanently delete the items.")
@@ -147,27 +154,6 @@ struct DriveCard: View {
         .padding(.horizontal, 20).frame(height: 104)
         .background(Color.panel, in: RoundedRectangle(cornerRadius: 14))
         .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.divider) }
-    }
-}
-
-struct ScanView: View {
-    let model: Viewer
-    let url: URL
-    @State private var spinning = false
-    var body: some View {
-        VStack(spacing: 16) {
-            Emblem().frame(width: 170, height: 170)
-                .rotationEffect(.degrees(spinning ? 360 : 0))
-                .onAppear { withAnimation(.linear(duration: 14).repeatForever(autoreverses: false)) { spinning = true } }
-                .padding(.bottom, 12)
-            Text(model.stopping ? "Stopping…" : "Scanning " + (model.drives.first { $0.id.path == url.path }?.name ?? url.lastPathComponent))
-                .lineLimit(1).truncationMode(.middle).font(.title.weight(.semibold))
-            let p = model.progress
-            Text("\(p.files.formatted()) files   ·   \(p.folders.formatted()) folders   ·   \(bytes(p.bytes))")
-                .font(.system(size: 16).monospacedDigit()).foregroundStyle(Color.ice)
-            Text(p.path.isEmpty ? url.path : p.path).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.muted)
-            Button("Stop Scan", action: model.stop).controlSize(.large).disabled(model.stopping).padding(.top, 12)
-        }.padding(48).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
