@@ -50,6 +50,23 @@ public struct DeletionPlan: Sendable {
     }
 }
 
+/// A review is valid only for the exact snapshot and staged selection it inspected.
+public struct LockedFiles: Sendable {
+    fileprivate let snapshot: UUID
+    fileprivate let selection: [Int]
+    public let ids: [Int]
+    fileprivate init(_ snapshot: UUID, _ selection: [Int], _ ids: [Int]) {
+        self.snapshot = snapshot
+        self.selection = selection
+        self.ids = ids
+    }
+}
+
+public enum LockDecision: Sendable {
+    case unlock(LockedFiles)
+    case skip(LockedFiles)
+}
+
 public struct DeletionResult: Sendable {
     public let tree: Snapshot
     public let errors: [String]
@@ -58,7 +75,7 @@ public struct DeletionResult: Sendable {
 
 private struct DeletionError: LocalizedError {
     let errorDescription: String?
-    init(_ path: String, _ problem: String = "This item changed after scanning. Rescan before deleting it.") {
+    init(_ path: String, _ problem: String = "This item changed after scanning. Left in place.") {
         errorDescription = path + "\n" + problem
     }
 }
@@ -85,15 +102,77 @@ extension Snapshot {
             Int64.init)
     }
 
-    /// Validate each entire requested subtree first. The second pass unlinks only
-    /// scanned names, relative to checked directory handles, without following links.
-    public func applying(_ plan: DeletionPlan) -> DeletionResult {
-        guard plan.snapshot == self.id, !plan.ids.isEmpty else {
-            return DeletionResult(tree: self, errors: ["No pending changes for this scan."], removed: [])
+    public func lockedFiles(in plan: DeletionPlan) -> LockedFiles {
+        perform(plan, inspecting: true).review
+    }
+
+    public func applying(_ plan: DeletionPlan, locks: LockDecision? = nil) -> DeletionResult {
+        perform(plan, inspecting: false, locks: locks).result
+    }
+
+    // Both inspection and deletion use the same no-follow, descriptor-relative checks.
+    private func perform(
+        _ plan: DeletionPlan, inspecting: Bool, locks: LockDecision? = nil
+    ) -> (result: DeletionResult, review: LockedFiles) {
+        var locked = [Int]()
+        var approved = Set<Int>()
+        var preserved = Set<Int>()
+        func invalid(_ message: String) -> (DeletionResult, LockedFiles) {
+            (DeletionResult(tree: self, errors: [message], removed: []), LockedFiles(id, plan.ids, []))
+        }
+        if let locks {
+            let review: LockedFiles
+            switch locks {
+            case .unlock(let files):
+                review = files
+                approved = Set(files.ids)
+            case .skip(let files):
+                review = files
+                preserved = Set(files.ids)
+            }
+            guard review.snapshot == id, review.selection == plan.ids else {
+                return invalid("The selection changed. Review it again.")
+            }
+        }
+        guard plan.snapshot == id, !plan.ids.isEmpty else {
+            return invalid("No pending changes for this scan.")
         }
         var removed = Set<Int>()
         var errors = [String]()
         let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC
+
+        let userLock = UInt32(UF_IMMUTABLE)
+        let protectedFlags = UInt32(SF_IMMUTABLE | SF_APPEND | UF_APPEND)
+        func eligible(_ item: Entry, _ info: stat) -> Bool {
+            item.kind == .file && item.stamp.links == 1 && info.st_nlink == 1
+                && info.st_flags & userLock != 0 && info.st_flags & protectedFlags == 0
+        }
+
+        // Keep the verified inode open through removal so a failure can restore
+        // its lock even if another process moves the file in the meantime.
+        func unlockAndRemove(_ id: Int, parent: Int32) throws {
+            let item = entries[id]
+            let fd = openat(parent, item.name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+            guard fd >= 0 else { throw DeletionError(url(of: id).path, "Cannot safely open this locked file.") }
+            defer { close(fd) }
+            var original = stat()
+            guard fstat(fd, &original) == 0, item.stamp.matches(original), eligible(item, original) else {
+                throw DeletionError(url(of: id).path)
+            }
+            guard fchflags(fd, original.st_flags & ~userLock) == 0 else {
+                throw DeletionError(url(of: id).path, "Could not unlock this file. " + String(cString: strerror(errno)))
+            }
+            var current = stat()
+            let matches = fstatat(parent, item.name, &current, AT_SYMLINK_NOFOLLOW) == 0
+                && item.stamp.matches(current) && current.st_nlink == 1
+            if !matches || unlinkat(parent, item.name, 0) != 0 {
+                var reason = matches ? String(cString: strerror(errno)) : "File changed during removal."
+                if fchflags(fd, original.st_flags) != 0 {
+                    reason += " Could not restore the lock. Check this file in Finder."
+                }
+                throw DeletionError(url(of: id).path, reason)
+            }
+        }
 
         func visit(_ id: Int, parent: Int32, deleting: Bool) throws {
             let item = entries[id]
@@ -107,6 +186,11 @@ extension Snapshot {
                 }
             }
             try check()
+            if inspecting && eligible(item, info) { locked.append(id) }
+            if deleting && (preserved.contains(id) || info.st_flags & protectedFlags != 0 ||
+                (info.st_flags & userLock != 0 && (!approved.contains(id) || !eligible(item, info)))) {
+                throw DeletionError(url(of: id).path, "Locked or protected. Left in place.")
+            }
             if item.isFolder {
                 let fd = openat(parent, item.name, flags)
                 guard fd >= 0 else { throw DeletionError(url(of: id).path, "Cannot open this folder safely.") }
@@ -130,11 +214,23 @@ extension Snapshot {
                     }
                     guard errno == 0, count == item.children.count else { throw DeletionError(url(of: id).path) }
                 }
-                for child in item.children { try visit(child, parent: fd, deleting: deleting) }
+                let before = errors.count
+                for child in item.children {
+                    do { try visit(child, parent: fd, deleting: deleting) }
+                    catch {
+                        // Keep the original whole-subtree validation for changed items.
+                        if !deleting && !inspecting { throw error }
+                        errors.append(error.localizedDescription)
+                    }
+                }
+                if errors.count != before { return } // A child remains. Keep its ancestors.
+
                 try check()
             }
             if deleting {
-                guard unlinkat(parent, item.name, item.isFolder ? AT_REMOVEDIR : 0) == 0 else {
+                if info.st_flags & userLock != 0 && approved.contains(id) && eligible(item, info) {
+                    try unlockAndRemove(id, parent: parent)
+                } else if unlinkat(parent, item.name, item.isFolder ? AT_REMOVEDIR : 0) != 0 {
                     let reason = String(cString: strerror(errno))
                     throw DeletionError(url(of: id).path, reason)
                 }
@@ -162,13 +258,13 @@ extension Snapshot {
                     throw DeletionError(url(of: parent).path)
                 }
                 try visit(id, parent: fd, deleting: false)
-                try visit(id, parent: fd, deleting: true)
+                if !inspecting { try visit(id, parent: fd, deleting: true) }
             } catch {
                 errors.append(error.localizedDescription)
             }
         }
 
-        return DeletionResult(tree: pruning(removed), errors: errors, removed: removed)
+        return (DeletionResult(tree: pruning(removed), errors: errors, removed: removed), LockedFiles(id, plan.ids, locked))
     }
 
     // Preserve IDs and rebuild only affected branches, including on partial failure.

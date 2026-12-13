@@ -154,6 +154,14 @@ final class Viewer {
     }
 }
 
+struct CleanupReport {
+    let files: Int
+    let folders: Int
+    let freeChange: Int64?
+    let errors: [String]
+    let refresh: String?
+}
+
 @MainActor @Observable
 final class Browser {
     var tree: Snapshot
@@ -163,6 +171,9 @@ final class Browser {
     var reviewing = false
     var deletePrompt: DeletePrompt?
     var deletionError: String?
+    var lockReview: LockedFiles?
+    var cleanupReport: CleanupReport?
+    var activity = ""
     var overGroup = false
 
     func updateSpace() async {
@@ -172,7 +183,7 @@ final class Browser {
     }
 
     func requestDelete(_ id: Int) {
-        guard !applying, !reviewing, deletePrompt == nil else { return }
+        guard !applying, !reviewing, cleanupReport == nil, deletePrompt == nil else { return }
         guard tree.canDelete(id) else {
             deletionError = "The scan root, protected locations, special files and incompletely scanned folders cannot be deleted."
             return
@@ -181,27 +192,76 @@ final class Browser {
         deletePrompt = DeletePrompt(id: id)
     }
 
-    func applyChanges() async {
-        guard reviewing, !plan.ids.isEmpty, !applying else { return }
+    func dismissReview() {
+        guard !applying else { return }
+        lockReview = nil
+        cleanupReport = nil
+        reviewing = false
+    }
+
+    enum LockChoice { case skip, unlock }
+
+    func applyChanges(_ choice: LockChoice? = nil) async {
+        guard reviewing, !plan.ids.isEmpty, !applying, (choice == nil) == (lockReview == nil) else { return }
         applying = true
+        defer { applying = false }
         let original = tree
         let changes = plan
-        let (result, available) = await Task.detached(priority: .userInitiated) {
-            let result = original.applying(changes)
-            return (result, result.tree.availableSpace())
-        }.value
-        let destination = path.last { !result.removed.contains($0) } ?? 0
-        back.removeAll { result.removed.contains($0) }
-        forward.removeAll { result.removed.contains($0) }
-        move(destination)
-        tree = result.tree
-        plan = DeletionPlan()
-        free = available
-        applying = false
-        reviewing = false
-        if !result.errors.isEmpty {
-            deletionError = "Removed \(result.removed.count) files and folders. Some items could not be deleted. Rescan to check the drive.\n\n" + result.errors.prefix(5).joined(separator: "\n\n")
+        if choice == nil {
+            activity = "Checking for locked files…"
+            let locks = await Task.detached(priority: .userInitiated) {
+                original.lockedFiles(in: changes)
+            }.value
+            if !locks.ids.isEmpty {
+                lockReview = locks
+                return
+            }
         }
+        activity = "Applying changes…"
+        let decision = lockReview.map { files -> LockDecision in
+            choice == .unlock ? .unlock(files) : .skip(files)
+        }
+        let (result, available, delta, files) = await Task.detached(priority: .userInitiated) {
+            let before = original.availableSpace()
+            let result = original.applying(changes, locks: decision)
+            let after = original.availableSpace()
+            let delta = before.flatMap { start in after.map { $0 - start } }
+            let files = result.removed.count { !original.entries[$0].isFolder }
+            return (result, after, delta, files)
+        }.value
+
+        var refreshed: Snapshot?
+        var refreshNote: String?
+        if !result.errors.isEmpty {
+            activity = "Rescanning remaining items…"
+            do {
+                let scan = try await Task.detached(priority: .userInitiated) {
+                    try Scanner.scan(original.root)
+                }.value
+                refreshed = scan
+                refreshNote = scan.skipped == 0 ? "Rescanned remaining items." : "Rescanned with \(scan.skipped) skipped items."
+            } catch {
+                refreshNote = "Could not refresh the scan. " + error.localizedDescription
+            }
+        }
+        lockReview = nil
+        plan = DeletionPlan()
+        if let refreshed {
+            back.removeAll()
+            forward.removeAll()
+            move(0)
+            tree = refreshed
+        } else {
+            let destination = path.last { !result.removed.contains($0) } ?? 0
+            back.removeAll { result.removed.contains($0) }
+            forward.removeAll { result.removed.contains($0) }
+            move(destination)
+            tree = result.tree
+        }
+        free = available
+        cleanupReport = CleanupReport(files: files, folders: result.removed.count - files,
+            freeChange: delta, errors: result.errors, refresh: refreshNote)
+        reviewing = false
     }
 
     var folder = 0

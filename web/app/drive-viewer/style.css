@@ -175,3 +175,4 @@ dialog:has(pre){width:min(740px,94vw)}
 dialog pre{background:#0d111a;padding:14px;border-radius:8px;overflow:auto;font-size:13px;user-select:all}
 @media(max-width:790px){#start{margin:16px}#notice button{margin:5px 0;display:block}}
 @media(min-width:791px){body:has(main.empty){height:100dvh}}
+.failure-list{display:block;width:100%;height:clamp(120px,26vh,320px);padding:12px;background:#0e121b;color:var(--ink);border:1px solid var(--edge);border-radius:9px;resize:vertical;font:13px/1.5 ui-monospace,monospace;overflow-wrap:anywhere;margin-bottom:10px}

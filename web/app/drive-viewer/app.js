@@ -94,7 +94,37 @@ function accessBlocked(e) {
     /system files|sensitive|protected|permission denied|access denied/i.test(e.message);
 }
 
-function scan(input) {
+function showResult(result, refresh = "") {
+  const {files, folders, bytes, keptFolders, errors} = result;
+  const lines = [
+    "Removed " + number(files) + (files === 1 ? " file" : " files") + " and " +
+      number(folders) + (folders === 1 ? " folder." : " folders."),
+    "Deleted file sizes · " + size(bytes) + "\nThe browser cannot measure the drive’s actual free-space change."
+  ];
+  if (refresh) lines.push(refresh);
+  if (keptFolders) lines.push(number(keptFolders) + (keptFolders === 1 ? " enclosing folder kept." : " enclosing folders kept."));
+  const actions = [["Close"]];
+  if (errors.length) {
+    const text = errors.map(e=>e.path + "\n" + e.phase + " — " + e.reason +
+      (e.code && e.code !== "Error" ? " (" + e.code + ")" : "")).join("\n\n");
+    const list = el("textarea",null,"failure-list");
+    list.readOnly = true;
+    list.setAttribute("aria-label","Failed items");
+    list.value = text;
+    const copy = button("Copy failures",async()=>{
+      try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; }
+      catch { list.select(); copy.textContent = "Select Copy"; }
+    });
+    lines.push(el("h3","Failed items (" + number(errors.length) + ")"),list,copy);
+    if (mac) {
+      lines.push("The Mac app can check for locked files and ask before unlocking them.");
+      actions.push(["Get the Mac app",()=>nativeInstall()]);
+    }
+  }
+  dialog(errors.length ? "Some items were kept" : "Cleanup complete",lines,actions);
+}
+
+function scan(input, report = null) {
   if (busy()) return;
   if (pending.size && !confirm("Discard pending deletions and start a new scan? No files will be deleted.")) return;
   clearPlan();
@@ -102,14 +132,14 @@ function scan(input) {
   notice("");
   clearTimeout(searchTimer);
   const worker = new Worker(new URL("./worker.js",import.meta.url),{type:"module"});
-  const job = {worker, handle: input.handle, mode:input.handle ? "handle" : "files"};
+  const job = {worker, report, handle: input.handle, mode:input.handle ? "handle" : "files"};
   loading = job;
   document.querySelector("main").classList.remove("empty");
   selected = hovered = pinned = null;
   $("choose").disabled = true;
   $("stop").hidden = false;
   $("rescan").hidden = true;
-  $("map-title").textContent = "Scanning…";
+  $("map-title").textContent = report ? "Rescanning…" : "Scanning…";
   $("hint").textContent = "Reading folder…";
   $("total").textContent = "0 B";
   $("projection").hidden = true;
@@ -139,9 +169,15 @@ function scan(input) {
       finishApply();
       clearPlan();
       back.length = forward.length = 0;
-      move(data.folder);
-      if (data.errors.length) dialog("Some items could not be removed",["Rescan to check the folder.", ...data.errors.slice(0,10)]);
-      else notice("Changes applied. The map shows the remaining files.");
+      folder = data.folder;
+      resetFilter();
+      if (data.errors.length) {
+        // Re-read metadata only. Failed deletions must never be retried automatically.
+        scan({handle:job.handle},data);
+      } else {
+        request();
+        showResult(data);
+      }
       return;
     }
     if (data.type !== "view") return;
@@ -156,11 +192,16 @@ function scan(input) {
       levels = 5;
     } else if (job === current && (loading || data.token !== token)) return;
     render(data);
+    if (!data.scanning && job.report) {
+      showResult(job.report,data.skippedCount ? "Rescanned with " + number(data.skippedCount) + " skipped items." : "Rescanned remaining items.");
+      job.report = null;
+    }
   };
   worker.postMessage({type:"scan",...input});
 }
 function fail(job, reason, blocked = false) {
   if (job === loading) {
+    if (job.report) return stop("Automatic rescan failed. The map may be incomplete. " + reason);
     stop();
     if (blocked) return nativeInstall(true);
   } else if (job === current) {
@@ -169,12 +210,14 @@ function fail(job, reason, blocked = false) {
   } else return;
   dialog("Drive Viewer", [reason, "Check folder access or choose another location."]);
 }
-function stop() {
+function stop(reason = "Rescan stopped. The map may be incomplete.") {
   if (!loading) return;
+  const report = loading.report;
   loading.worker.terminate();
   loading = null;
   pinned = null;
   $("choose").disabled = false;
+  if (report) showResult(report,reason);
   if (current) return request();
   view = null;
   items.clear();
@@ -328,7 +371,7 @@ function render(data) {
   $("levels").textContent = scanning ? "" : levels + (levels === 1 ? " level" : " levels");
   $("less").disabled = scanning || levels === 1;
   $("more").disabled = scanning || levels === 8;
-  $("map-title").textContent = scanning ? "Scanning · " + size(view.root.size) : "Space map";
+  $("map-title").textContent = scanning ? (loading.report ? "Rescanning · " : "Scanning · ") + size(view.root.size) : "Space map";
   $("contents").setAttribute("aria-pressed", !largest);
   $("largest").setAttribute("aria-pressed", largest);
   $("results-title").hidden = !(scanning || data.filtered || offset);
@@ -426,7 +469,7 @@ function review() {
     }));
     return row;
   });
-  dialog("Pending deletions",["Apply permanently deletes the listed items and their contents, bypassing Trash. This cannot be undone.",
+  dialog("Pending deletions",["Apply permanently deletes the listed items and their contents, bypassing Trash. If a file is locked, other eligible files will still be deleted. This cannot be undone.",
     ...rows, size(pendingSize()) + " estimated · Actual space recovered may differ."],
     [["Cancel"],["Discard all",discard],["Apply",apply,"apply"]]);
 }
@@ -479,7 +522,7 @@ $("picker").onchange = e => {
   else notice("This folder is empty or unreadable.");
   e.target.value = "";
 };
-$("stop").onclick = stop;
+$("stop").onclick = () => stop();
 $("rescan").onclick = () => {
   if (current?.handle) scan({handle:current.handle});
 };

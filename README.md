@@ -20,6 +20,8 @@ Drop a drive or folder on the empty workspace, or click to choose a folder. If y
 
 The top path and copy button follow the current folder or selected file. Staged items and their contents turn dark gray. The lower left shows the total for the entire scan. When items are staged, it subtracts their combined size and shows the projected remainder in green. **Undo** reverses the latest staging action, including reinstating earlier selections inside a folder. **Discard all** clears the queue. Neither changes the files. After you confirm the green **Apply** button, a spinner shows the path being checked or deleted. The new total reflects successful deletions.
 
+A failed item leaves its containing folders in place. The web app continues with other verified items, lists all failed paths and reasons, and automatically rescans after a partial failure. It never automatically retries removal. **Copy failures** copies the report locally. The browser reports the file sizes actually removed. Measuring the volume’s free-space change and clearing file locks require the Mac app.
+
 Desktop Chrome and Edge support dropping a folder, rescanning and requesting write permission at the final **Apply** step. Review the relative paths carefully. Deletion bypasses Trash and can partially succeed if permissions or files change mid-operation. The app checks names, file sizes and modification times before removal. Avoid folders containing links to other locations. Browsers with only a directory file picker get read-only exploration. Empty folders may be absent in this mode.
 
 The browser can restrict access to drive roots and protected folders. It reports file lengths and paths relative to the selected folder. Estimated savings can differ from actual disk space recovered. Use the Mac app for allocated sizes, volume free space and Finder integration.
@@ -69,7 +71,13 @@ Press **Delete** while inspecting a file or folder, or right-click its row and c
 
 The bottom bar displays the drive’s measured free space and an animated estimate of what would be free after applying pending deletions. The estimate excludes multiply linked files. Select the pending count or **Apply** to review paths, undo individual entries, or clear everything.
 
-**The final Apply permanently removes the listed files and folder contents, bypassing Trash.** Closing the app discards pending changes. The app checks scanned names and file identities before removal. Changes to a folder or a disconnected drive may prevent deletion. Items are processed individually, so some may be removed even if another fails. Affected totals are updated and free space is measured again. Rescan to pick up unrelated filesystem changes.
+**Apply permanently removes eligible items, bypassing Trash.** Closing the app discards pending changes. Before deleting anything the app checks the selection for user-locked regular files. If it finds any, review their paths and choose one of the following.
+
+- **Cancel** returns to the map without modifying files.
+- **Skip locked files** keeps the listed files and removes other eligible items.
+- **Unlock and delete** authorizes removing the user lock only from the reviewed files during deletion. Other eligible items are also deleted. Drive Viewer does not unlock symbolic links, folders, files with multiple hard links, or system-immutable files. If unlinking fails after clearing a lock, the app attempts to restore the lock and reports any failure.
+
+File identities and directory contents are checked again before removal. The result shows counts, the measured change in volume free space and a copyable list of failed paths and reasons. Other activity on the drive can affect the measurement. After partial failures the app automatically rescans without retrying deletion.
 
 ## Understanding totals
 

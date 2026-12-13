@@ -226,19 +226,56 @@ function reportOperation(id, remove, force = false) {
   postMessage({type:"operation", removing:remove, path:path(id)});
 }
 
-async function visit(parent, id, remove, top = true) {
+function failure(id, phase, error) {
+  const reasons = {
+    InvalidStateError: "The drive or browser refused this operation. The item may be locked or have changed.",
+    NotAllowedError: "Access denied. Check write permission and file locks.",
+    NoModificationAllowedError: "The item is read-only, locked or in use.",
+    NotFoundError: "No longer at the scanned path.",
+    InvalidModificationError: "The folder may still contain items.",
+    TypeMismatchError: "The item type changed since scanning."
+  };
+  const reason = reasons[error.name] || error.message || error.name;
+  return {path:path(id), phase, reason, code:error.name};
+}
+
+async function visit(parent, id, remove, result, top = true) {
+  if (result.blocked.has(id)) return false;
   const n = nodes[id];
   const target = top || n.children ? id : n.parent;
   reportOperation(target,remove,top);
-  const dir = await verify(parent, id);
-  if (dir) for (const child of [...n.children]) await visit(dir, child, remove, false);
-  if (!remove) return;
-  if (dir) reportOperation(id,true);
-  await parent.removeEntry(n.name);
-  n.deleted = true;
-  for (let p = nodes[n.parent]; p; p = nodes[p.parent]) {
-    if (dir) p.folders--;
-    else { p.files--; p.size -= n.size; }
+  let phase = "Checking";
+  try {
+    // A failed verification excludes that entry from the entire operation.
+    // Still verify every other entry before the removal pass begins.
+    const dir = await verify(parent, id);
+    if (dir) {
+      let complete = true;
+      for (const child of n.children) {
+        if (!await visit(dir, child, remove, result, false)) complete = false;
+      }
+      // Never try to remove a directory containing skipped or failed entries.
+      if (!complete) {
+        if (remove) result.keptFolders++;
+        return false;
+      }
+    }
+    if (!remove) return true;
+    if (dir) reportOperation(id,true);
+    phase = "Deleting";
+    await parent.removeEntry(n.name);
+    n.deleted = true;
+    if (dir) result.folders++;
+    else { result.files++; result.bytes += n.size; }
+    for (let p = nodes[n.parent]; p; p = nodes[p.parent]) {
+      if (dir) p.folders--;
+      else { p.files--; p.size -= n.size; }
+    }
+    return true;
+  } catch (error) {
+    result.blocked.add(id);
+    result.errors.push(failure(id,phase,error));
+    return false;
   }
 }
 
@@ -246,21 +283,29 @@ async function apply(ids, folder) {
   if (scanning || !source || await source.queryPermission({mode:"readwrite"}) !== "granted") {
     throw Error("Write access is required to apply deletions.");
   }
-  const errors = [];
+  const result = {files:0, folders:0, bytes:0, keptFolders:0, errors:[], blocked:new Set()};
   for (const id of ids) {
     if (!nodes[id] || id <= 0) throw Error("Invalid deletion target");
+    let parent = source;
+    let opening = id;
     try {
-      let parent = source;
-      for (const p of chain(id).slice(1,-1)) parent = await parent.getDirectoryHandle(nodes[p].name);
-      await visit(parent, id, false);
-      await visit(parent, id, true);
-    } catch (error) { errors.push(path(id) + " — " + error.message); }
+      for (const p of chain(id).slice(1,-1)) {
+        opening = p;
+        parent = await parent.getDirectoryHandle(nodes[p].name);
+      }
+    } catch (error) {
+      result.errors.push(failure(opening,"Opening parent",error));
+      continue;
+    }
+    await visit(parent, id, false, result);
+    await visit(parent, id, true, result);
   }
   for (const n of nodes) if (n.children && !n.deleted) {
     n.children = n.children.filter(child => !nodes[child].deleted).sort(compare);
   }
   while (nodes[folder].deleted) folder = nodes[folder].parent;
-  postMessage({type:"applied", folder, errors});
+  const {files,folders,bytes,keptFolders,errors} = result;
+  postMessage({type:"applied", folder, files, folders, bytes, keptFolders, errors});
 }
 
 self.onmessage = async ({data}) => {

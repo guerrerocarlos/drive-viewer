@@ -235,6 +235,9 @@ async function test(url) {
     });
     await sel("#apply").click();
     await sel("#actions .apply").click();
+    await wait("#message","Removed 1 file and 2 folders");
+    await wait("#message","123.46 KB");
+    await confirm("Close");
     await wait("#counts","60 B");
     await wait("#total","60 B");
     assert.ok(await sel("#projection").isHidden());
@@ -254,12 +257,47 @@ async function test(url) {
     await page.evaluate(()=>window.change());
     await sel("#apply").click();
     await sel("#actions .apply").click();
-    await wait("#message","File changed");
+    await wait("#message","Rescanned remaining items");
+    await wait("#total","10 B");
+    assert.match(await sel(".failure-list").inputValue(),/Viewer-test\/keep.txt[\s\S]*File changed/);
+    if (process.env.SHOTS) await page.screenshot({path:process.env.SHOTS+"/cleanup-error.png"});
+    await confirm("Copy failures");
+    assert.equal(await page.evaluate(()=>window.copied),await sel(".failure-list").inputValue());
     assert.ok(await sel("#progress").isHidden());
     assert.ok(!await page.evaluate(()=>window.operations.some(([op,path])=>op==="Deleting…" && path.endsWith("keep.txt"))));
     await confirm("Close");
     assert.equal(await page.evaluate(async()=>(await (await window.fixture.getFileHandle("keep.txt")).getFile()).size),10);
-    console.log("Real directory handles, staged removal, and changed file protection passed");
+    console.log("Real directory handles, failure details, automatic rescan and changed file protection passed");
+    await page.evaluate(async()=>{
+      const group=await window.fixture.getDirectoryHandle("Mixed",{create:true});
+      for(const name of ["changed","remove"]) {
+        const file=await group.getFileHandle(name,{create:true});
+        const stream=await file.createWritable();
+        await stream.write("abc");
+        await stream.close();
+      }
+      window.group=group;
+    });
+    await sel("#rescan").click();
+    await row("Mixed").click();
+    await wait("#list","changed");
+    await stage();
+    await page.evaluate(async()=>{
+      const file=await window.group.getFileHandle("changed");
+      const writer=await file.createWritable();
+      await writer.write("edited");
+      await writer.close();
+    });
+    await sel("#apply").click();
+    await sel("#actions .apply").click();
+    await wait("#message","Removed 1 file and 0 folders");
+    await wait("#message","Rescanned remaining items");
+    await wait("#total","16 B");
+    assert.match(await sel(".failure-list").inputValue(),/Mixed\/changed/);
+    await confirm("Close");
+    assert.deepEqual(await page.evaluate(()=>Array.fromAsync(window.group.keys())),["changed"]);
+    assert.ok(await sel("#apply").isDisabled());
+    console.log("Verified sibling removal, retained parent and refreshed total passed");
     const fixture = await mkdtemp(join(tmpdir(), "viewer-"));
     try {
       for (const name of ["one","two"]) {

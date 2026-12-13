@@ -9,6 +9,47 @@ struct DeleteReview: View {
     @Bindable var browser: Browser
 
     var body: some View {
+        Group {
+            if let report = browser.cleanupReport {
+                CleanupSummary(report: report, dismiss: browser.dismissReview)
+            } else if browser.applying {
+                VStack(spacing: 14) {
+                    ProgressView()
+                    Text(browser.activity)
+                }.frame(height: 170)
+            } else if let locks = browser.lockReview {
+                VStack(alignment: .leading, spacing: 14) {
+                    Label("Locked files (\(locks.ids.count.formatted()))", systemImage: "lock.fill")
+                        .font(.title2.bold())
+                    Text("Nothing has been deleted yet. Choose whether to unlock and delete the files below or keep them. Both choices permanently delete the other eligible items in your selection and bypass Trash.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ForEach(locks.ids, id: \.self) { id in
+                                Text(browser.tree.url(of: id).path).font(.callout).textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Divider()
+                            }
+                        }
+                    }.frame(height: 220)
+                    HStack {
+                        Button("Cancel", action: browser.dismissReview).keyboardShortcut(.cancelAction)
+                        Spacer()
+                        Button("Skip locked files") { Task { await browser.applyChanges(.skip) } }
+                        Button("Unlock and delete", role: .destructive) {
+                            Task { await browser.applyChanges(.unlock) }
+                        }.buttonStyle(.borderedProminent).tint(.red)
+                    }
+                }
+            } else {
+                review
+            }
+        }
+        .padding(24).frame(width: 580)
+        .interactiveDismissDisabled(browser.applying)
+    }
+
+    private var review: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Pending deletions").font(.title2.bold())
             Text(
@@ -45,10 +86,6 @@ struct DeleteReview: View {
                 }
             }
             HStack {
-                if browser.applying {
-                    ProgressView().controlSize(.small)
-                    Text("Applying changes…")
-                }
                 Spacer()
                 Button("Cancel") { browser.reviewing = false }.keyboardShortcut(.cancelAction)
                 Button("Apply", role: .destructive) {
@@ -56,9 +93,49 @@ struct DeleteReview: View {
                 }.buttonStyle(.borderedProminent).tint(.red).disabled(browser.plan.ids.isEmpty)
             }
         }
-        .padding(24).frame(width: 580)
-        .disabled(browser.applying)
-        .interactiveDismissDisabled(browser.applying)
+    }
+}
+
+private struct CleanupSummary: View {
+    let report: CleanupReport
+    let dismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(report.errors.isEmpty ? "Cleanup complete" : "Some items were kept").font(.title2.bold())
+            Text("Files removed  \(report.files.formatted())    ·    Folders removed  \(report.folders.formatted())")
+            if let delta = report.freeChange {
+                Text("Drive free space change  \(delta < 0 ? "−" : "+")\(bytes(abs(delta)))")
+                    .font(.headline).monospacedDigit().foregroundStyle(Color.mint)
+                Text("Measured across the whole drive. Other activity can affect this amount.")
+                    .font(.callout).foregroundStyle(Color.muted)
+            } else {
+                Text("Drive free space change unavailable.")
+            }
+            if let refresh = report.refresh { Text(refresh) }
+            if !report.errors.isEmpty {
+                Text("Failed items (\(report.errors.count.formatted()))").font(.headline)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(report.errors.indices, id: \.self) { index in
+                            Text(report.errors[index]).font(.callout).textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Divider()
+                        }
+                    }
+                }.frame(height: 220)
+            }
+            HStack {
+                if !report.errors.isEmpty {
+                    Button("Copy failures") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(report.errors.joined(separator: "\n\n"), forType: .string)
+                    }
+                }
+                Spacer()
+                Button("Done", action: dismiss).keyboardShortcut(.defaultAction)
+            }
+        }
     }
 }
 

@@ -42,3 +42,42 @@ assert.equal(results.rows.at(-1).id,3801);
 await send({type:"view",folder:0,levels:5,offset:200});
 assert.equal(frames.pop().rows[0].id,3800);
 console.log("Live frames, skipped files, grouping, search and paging passed");
+
+// Reproduce a non-writable subtree and Chromium's generic InvalidStateError.
+await import("./app/drive-viewer/worker.js?cleanup");
+frames.length = 0;
+const attempts = [];
+function directory(name, children) {
+  const entries = new Map(children.map(child=>[child.name,child]));
+  return {
+    name, kind:"directory", queryPermission:async()=>"granted",
+    values:()=>entries.values(), keys:()=>entries.keys(),
+    getFileHandle:async name=>entries.get(name),
+    getDirectoryHandle:async name=>entries.get(name),
+    async removeEntry(name) {
+      attempts.push(name);
+      if (name.startsWith("locked-")) throw new DOMException("State changed","InvalidStateError");
+      assert.equal(entries.get(name).kind,"file");
+      entries.delete(name);
+    }
+  };
+}
+const file = name=>({name,kind:"file",getFile:async()=>({name,size:20,lastModified:42})});
+const many = Array.from({length:1013},(_,i)=>file("locked-"+i));
+const files = directory("Files",[...many,file("writable")]);
+const drive = directory("Drive",[directory("Work",[files])]);
+await send({type:"scan",handle:drive});
+const snapshot=frames.pop();
+await send({type:"apply",ids:[snapshot.rows[0].id],folder:0});
+const report = frames.pop();
+assert.equal(report.type,"applied");
+assert.equal(report.errors.length,1013);
+assert.equal(report.errors[0].path,"Drive/Work/Files/locked-0");
+assert.ok(report.errors.every(e=>e.code==="InvalidStateError" && e.phase==="Deleting"));
+assert.equal(report.bytes,20);
+assert.equal(report.files,1);
+assert.equal(report.keptFolders,2);
+assert.equal(attempts.length,1014);
+assert.equal(attempts.at(-1),"writable");
+assert.equal([...files.keys()].length,1013);
+console.log("1,013 simulated locked files retained, writable sibling removed and all failures listed");

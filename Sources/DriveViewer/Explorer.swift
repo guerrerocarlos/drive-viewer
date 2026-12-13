@@ -22,7 +22,7 @@ struct Explorer: View {
                             IconButton("plus.circle", "Show more levels") { browser.levels += 1 }
                                 .disabled(browser.levels == 8)
                         }.padding(.horizontal, 20).frame(height: 56)
-                        RingChart(browser: browser, grouped: $grouped)
+                        RingChart(browser: browser, grouped: $grouped).id(browser.tree.id)
                             .padding(.horizontal, 22)
                         HStack(spacing: 6) {
                             Image(systemName: "cursorarrow")
@@ -33,7 +33,7 @@ struct Explorer: View {
                         .font(.callout).foregroundStyle(Color.muted).frame(height: 46)
                     }.frame(maxWidth: .infinity)
                     Divider()
-                    ContentsList(browser: browser)
+                    ContentsList(browser: browser).id(browser.tree.id)
                         .frame(width: min(500, max(355, geo.size.width * 0.37)))
                         .background(Color.panel.opacity(0.7))
                 }
@@ -73,7 +73,10 @@ struct Explorer: View {
                 },
                 secondaryButton: .cancel(Text("No")))
         }
-        .sheet(isPresented: $browser.reviewing) { DeleteReview(browser: browser) }
+        .sheet(isPresented: Binding(
+            get: { browser.reviewing || browser.cleanupReport != nil },
+            set: { if !$0 { browser.dismissReview() } }
+        )) { DeleteReview(browser: browser) }
         .alert("Deletion unavailable", isPresented: Binding(
             get: { browser.deletionError != nil }, set: { if !$0 { browser.deletionError = nil } }
         )) { Button("OK") { browser.deletionError = nil } } message: { Text(browser.deletionError ?? "") }
