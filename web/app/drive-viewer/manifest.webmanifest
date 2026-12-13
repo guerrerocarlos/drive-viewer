@@ -1,0 +1,15 @@
+{
+  "id": "/app/drive-viewer",
+  "name": "Drive Viewer",
+  "short_name": "Drive Viewer",
+  "description": "Explore a local folder with an interactive disk usage map.",
+  "start_url": "/app/drive-viewer",
+  "scope": "/app/drive-viewer",
+  "display": "standalone",
+  "background_color": "#10131b",
+  "theme_color": "#10131b",
+  "icons": [
+    { "src": "icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "icon-512.png", "type": "image/png", "sizes": "512x512" }
+  ]
+}

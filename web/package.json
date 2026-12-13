@@ -1,0 +1,7 @@
+{
+  "name": "drive-viewer-web",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node revision.mjs --check && node scan.test.mjs && node test.mjs" },
+  "devDependencies": { "playwright": "1.66.0" }
+}

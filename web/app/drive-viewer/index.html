@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#10131b">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'none'; object-src 'none'">
+  <title>Drive Viewer · Explore disk usage</title>
+  <meta name="description" content="Choose a folder to map disk usage, find large files and review cleanup options. Drive Viewer scans locally in your browser.">
+  <link rel="canonical" href="https://carlosguerrero.com/app/drive-viewer">
+  <meta property="og:title" content="Drive Viewer · Explore disk usage">
+  <meta property="og:description" content="Explore a colorful map of your files and folders. All scanning stays on your device.">
+  <meta property="og:image" content="https://carlosguerrero.com/apps/drive-viewer-macos-v1.2.0.webp">
+  <meta property="og:url" content="https://carlosguerrero.com/app/drive-viewer">
+  <link rel="icon" href="/app/drive-viewer/icon-192.png">
+  <link rel="apple-touch-icon" href="/app/drive-viewer/icon-192.png">
+  <link rel="manifest" href="/app/drive-viewer/manifest.webmanifest">
+  <link rel="stylesheet" href="/app/drive-viewer/style.css">
+  <script type="module" src="/app/drive-viewer/app.js"></script>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/></symbol>
+  <symbol id="file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v6h5"/></symbol>
+  <symbol id="drive" viewBox="0 0 24 24"><path d="M2 14 5 5h14l3 9M3 13h18q1 0 1 2v3q0 2-2 2H4q-2 0-2-2v-3q0-2 1-2ZM6 16.5h1m3 0h1"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5q0-2-2-2H5Q3 3 3 5v8q0 2 2 2"/></symbol>
+  <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7"/></symbol>
+  <symbol id="left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></symbol>
+  <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5m0-3v-.3"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM9 12l2 2 4-5"/></symbol>
+</svg>
+<header>
+  <img src="/app/drive-viewer/icon-192.png" alt="" width="42" height="42"><h1>Drive Viewer</h1><span id="version">v1.2.0</span>
+  <div class="grow"></div>
+  <button id="install" class="subtle" hidden><svg><use href="#download"/></svg>Install app</button>
+  <button id="info" class="icon" aria-label="How to use Drive Viewer" title="How to use Drive Viewer"><svg><use href="#help"/></svg></button>
+  <button id="choose" class="primary"><svg><use href="#folder"/></svg>Choose folder</button>
+  <input hidden type="file" id="picker" webkitdirectory multiple>
+</header>
+<main>
+  <nav aria-label="Folder navigation">
+    <button class="icon" id="back" title="Back" disabled><svg><use href="#left"/></svg></button>
+    <button class="icon" id="forward" title="Forward" disabled><svg><use href="#right"/></svg></button>
+    <button class="icon" id="parent" title="Enclosing folder" disabled><svg><use href="#up"/></svg></button>
+    <span class="separator"></span><div id="crumbs"></div>
+    <span id="sample" hidden>Sample data</span>
+    <button class="icon" title="Rescan" id="rescan" hidden><svg><use href="#refresh"/></svg></button>
+    <button id="stop" hidden>Stop scan</button>
+  </nav>
+  <div id="notice" role="status" hidden></div>
+  <div class="workspace">
+    <section class="plot" aria-label="Space map">
+      <div class="plot-head"><h2 id="map-title">Space map</h2><div class="grow"></div>
+        <span id="levels">5 levels</span>
+        <button class="icon" id="less" aria-label="Show fewer levels">−</button>
+        <button class="icon" id="more" aria-label="Show more levels">+</button>
+      </div>
+      <div id="chart">
+        <canvas aria-label="Interactive space map. The same items are accessible in the list."></canvas>
+        <button id="hub" aria-label="Go up one level"><span id="hub-name"></span><strong id="hub-size"></strong><small id="hub-hint"></small></button>
+      </div>
+      <p id="hint">Choose or drop a folder to start scanning</p>
+    </section>
+    <aside>
+      <div id="filter">
+        <label><svg><use href="#search"/></svg><input type="search" placeholder="Search this folder and subfolders" aria-label="Search this folder and subfolders" id="query" autocomplete="off"></label>
+        <div class="switch"><button id="contents" aria-pressed="true">Contents</button><button id="largest" aria-pressed="false">Largest files</button></div>
+      </div>
+      <h2 id="results-title" hidden></h2>
+      <div id="list" role="region" aria-label="Items by size"></div>
+    </aside>
+  </div>
+  <section id="details" aria-label="Item details">
+    <svg id="detail-icon"><use href="#folder"/></svg>
+    <div id="identity"><strong id="name"></strong><div><span id="path" dir="auto"></span><button class="icon" id="copy-path" title="Copy relative path"><svg><use href="#copy"/></svg></button></div></div>
+    <div class="grow"></div>
+    <button class="icon" id="delete" title="Queue deletion" hidden><svg><use href="#trash"/></svg></button>
+    <button id="pending" hidden></button>
+    <button id="apply" disabled>Apply</button>
+  </section>
+  <footer><span id="counts"></span><button id="errors" hidden></button><div class="grow"></div><span id="privacy"><svg><use href="#shield"/></svg>Local only</span><span id="offline"></span></footer>
+</main>
+<div id="drop" hidden>Drop a folder to scan it</div>
+<dialog id="modal">
+  <h2></h2>
+  <div id="message"></div>
+  <div id="actions"></div>
+</dialog>
+<noscript>Drive Viewer needs JavaScript to scan folders on this device.</noscript>
+</body>
+</html>

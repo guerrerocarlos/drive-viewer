@@ -1,8 +1,31 @@
 # Drive Viewer
 
-Drive Viewer is a native macOS 14+ app for exploring disk usage. It uses SwiftUI and Swift 6, with no external dependencies. Scans run locally, read filesystem metadata, and keep results in memory. Scanning and previewing changes leave your files untouched. Confirming Apply permanently deletes the items you queued.
+[Open Drive Viewer in your browser](https://carlosguerrero.com/app/drive-viewer) or build the native Mac app below.
 
-## Build and run
+The native macOS 14+ app is designed for exploring disk usage. It uses SwiftUI and Swift 6, with no external dependencies. Scans run locally, read filesystem metadata, and keep results in memory. Scanning and previewing changes leave your files untouched. Confirming Apply permanently deletes the items you queued.
+
+## Web app
+
+Start with the interactive sample, or choose a folder. A web worker builds the map from file metadata and keeps the results in memory. File contents and names stay on your device. Once the footer says **Offline ready**, you can reopen the app without a connection. [Install Drive Viewer](https://carlosguerrero.com/app/drive-viewer/install) to run it in a separate window.
+
+Desktop Chrome and Edge support dropping a folder, rescanning and requesting write permission at the final **Apply** step. Review the relative paths carefully. Deletion bypasses Trash and can partially succeed if permissions or files change mid-operation. The app checks names, file sizes and modification times before removal. Avoid folders containing links to other locations. Browsers with only a directory file picker get read-only exploration. Empty folders may be absent in this mode.
+
+The browser can restrict access to drive roots and protected folders. It reports file lengths and paths relative to the selected folder. Estimated savings can differ from actual disk space recovered. Use the Mac app for allocated sizes, volume free space and Finder integration.
+
+### Web development
+
+With Node 22 and Chrome installed, run these commands from the project root.
+
+```sh
+cd web
+npm ci
+node revision.mjs
+npm test
+```
+
+The tests run a local server and use a disposable Chrome profile for file operations. After changing the app or VERSION, refresh the offline revision with `node web/revision.mjs` from the project root. Copy both `web/app/drive-viewer/` and `web/app/drive-viewer-sw.js` to the website’s `public/app/` directory. The website builds the installer and deploys via W7S. To test an existing deployment, run `TEST_URL=https://carlosguerrero.com/app/drive-viewer npm test` from `web/`.
+
+## Build and run on Mac
 
 With Xcode and its command line tools installed, run these commands in the project directory.
 

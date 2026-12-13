@@ -1,0 +1,488 @@
+import {Chart, color} from "./chart.js";
+
+const $ = id => document.getElementById(id);
+const number = n => n.toLocaleString();
+function size(n) {
+  let u = 0;
+  while (n >= 1000 && u < 5) { n /= 1000; u++; }
+  return n.toLocaleString(undefined,{maximumFractionDigits:n >= 100 ? 1 : 2}) + " " + ["B","KB","MB","GB","TB","PB"][u];
+}
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+function button(text, run, cls) {
+  const b = el("button",text,cls);
+  b.onclick = run;
+  return b;
+}
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+  const use = document.createElementNS(svg.namespaceURI,"use");
+  use.setAttribute("href","#" + name);
+  svg.append(use);
+  return svg;
+}
+let noticeTimer;
+function notice(text) {
+  clearTimeout(noticeTimer);
+  $("notice").textContent = text;
+  $("notice").hidden = !text;
+  if (text) noticeTimer = setTimeout(() => notice(""), 7000);
+}
+const modal = $("modal");
+function dialog(title, lines, actions = []) {
+  modal.querySelector("h2").textContent = title;
+  $("message").replaceChildren(...lines.map(line => typeof line === "string" ? el("p",line) : line));
+  $("actions").replaceChildren(...(actions.length ? actions : [["Close"]]).map(([label, run, cls]) =>
+    button(label, () => { modal.close(); run?.(); }, cls)));
+  if (!modal.open) modal.showModal();
+  $("actions").firstElementChild.focus();
+}
+
+let current, loading, applying = false, view, items = new Map();
+let levels = 5, selected = null, hovered = null, pinned = null, token = 0, elapsed = 0;
+let folder = 0, offset = 0, largest = false, searchTimer, crumbWidth = 0;
+const back = [], forward = [], pending = new Map();
+const chart = new Chart(document.querySelector("canvas"),$("hub"),hover,openItem);
+const busy = () => !!loading || applying;
+const mode = () => (loading || current)?.mode;
+const writable = () => current?.mode === "handle" && typeof current.handle.requestPermission === "function";
+const pendingSize = () => [...pending.values()].reduce((s,item) => s + item.size,0);
+const covered = item => item.chain.some(id => pending.has(id));
+const focused = () => items.get(pinned ?? hovered ?? selected) || view?.root;
+
+function scan(input) {
+  if (busy()) return;
+  if (pending.size && !confirm("Discard pending deletions and start a new scan? No files will be deleted.")) return;
+  pending.clear();
+  notice("");
+  clearTimeout(searchTimer);
+  const worker = new Worker(new URL("./worker.js",import.meta.url),{type:"module"});
+  const job = {worker, handle: input.handle, mode:input.demo ? "demo" : input.handle ? "handle" : "files"};
+  loading = job;
+  selected = hovered = pinned = null;
+  $("choose").disabled = true;
+  $("stop").hidden = !!input.demo;
+  $("rescan").hidden = true;
+  $("map-title").textContent = "Scanning…";
+  $("hint").textContent = "Reading folder…";
+  $("name").textContent = "Reading folder";
+  $("path").textContent = input.handle?.name || input.files?.[0]?.webkitRelativePath.split("/")[0] || "Media SSD";
+  $("crumbs").replaceChildren();
+  $("counts").textContent = "Starting scan…";
+  for (const id of ["errors", "apply", "pending", "delete", "results-title"]) $(id).hidden = true;
+  $("list").replaceChildren();
+  $("filter").hidden = true;
+  $("sample").hidden = !input.demo;
+  $("details").inert = true;
+  $("less").disabled = $("more").disabled = true;
+  $("back").disabled = $("forward").disabled = $("parent").disabled = true;
+  chart.update({arcs:[],root:{id:0}},5);
+  $("hub-size").textContent = "0 B";
+  $("hub-name").textContent = "Scanning";
+  $("hub-hint").textContent = "";
+  worker.onerror = () => fail(job,"The scanner stopped unexpectedly. Try scanning a smaller folder.");
+  worker.onmessage = ({data}) => {
+    if (job !== loading && job !== current) return;
+    if (data.type === "error") return fail(job,data.message);
+    if (data.type === "applied") {
+      applying = false;
+      pending.clear();
+      back.length = forward.length = 0;
+      move(data.folder);
+      if (data.errors.length) dialog("Some items could not be removed",["Rescan to check the folder.", ...data.errors.slice(0,10)]);
+      else notice("Changes applied. The map shows the remaining files.");
+      return;
+    }
+    if (data.type !== "view") return;
+    if (job === loading && !data.scanning) {
+      current?.worker.terminate();
+      current = job;
+      loading = null;
+      folder = offset = 0;
+      elapsed = data.elapsed;
+      back.length = forward.length = 0;
+      resetFilter();
+      levels = 5;
+    } else if (job === current && (loading || data.token !== token)) return;
+    render(data);
+  };
+  worker.postMessage({type:"scan",...input});
+}
+function fail(job, reason) {
+  if (job === loading) {
+    if (!current && job.mode === "demo") {
+      job.worker.terminate();
+      loading = null;
+    } else stop();
+  }
+  applying = false;
+  $("choose").disabled = false;
+  if (current && job === current && !loading) request();
+  dialog("Drive Viewer", [reason, "Check folder access or choose another location."]);
+}
+function stop() {
+  if (!loading) return;
+  loading.worker.terminate();
+  loading = null;
+  pinned = null;
+  if (current) request();
+  else scan({demo:true});
+}
+function resetFilter() {
+  clearTimeout(searchTimer);
+  $("query").value = "";
+  largest = false;
+  offset = 0;
+  pinned = selected = hovered = null;
+}
+function request() {
+  if (!current || busy()) return;
+  current.worker.postMessage({type:"view", token:++token, folder, levels, largest, query:$("query").value.trim(), offset});
+}
+function move(id) {
+  if (busy()) return;
+  folder = id;
+  resetFilter();
+  request();
+}
+function navigate(id) {
+  if (busy() || id == null) return;
+  if (folder !== id) { back.push(folder); forward.length = 0; }
+  move(id);
+}
+function historyGo(from,to) {
+  if (!busy() && from.length) { to.push(folder); move(from.pop()); }
+}
+function hover(id) {
+  if (hovered === id || !view || applying) return;
+  hovered = id;
+  details();
+}
+function openItem(id) {
+  if (applying || !view) return;
+  if (loading) {
+    pinned = pinned === id ? null : id;
+    details();
+    return;
+  }
+  const item = items.get(id);
+  if (!item) return;
+  if (id < 0) {
+    navigate(item.group);
+    offset = item.offset;
+    request();
+  } else if (item.folder) navigate(id);
+  else {
+    selected = selected === id ? null : id;
+    details();
+  }
+}
+function crumbs() {
+  if (!view) return;
+  const box = $("crumbs");
+  const all = view.crumbs;
+  const parts = all.map(n => button(n.name,()=>navigate(n.id)));
+  for (const part of parts) part.title = part.textContent;
+  const disk = icon("drive");
+  disk.classList.add("disk");
+  function show(list) {
+    box.replaceChildren(disk);
+    list.forEach((part,i) => { if (i) box.append(icon("right")); box.append(part); });
+  }
+  show(parts);
+  crumbWidth = box.clientWidth;
+  if (parts.length <= 2 || !parts.some(p => p.scrollWidth > p.clientWidth)) return;
+  let hidden = 1;
+  const more = button("…",()=>dialog("Enclosing folders",all.slice(1,hidden+1).map(n =>
+    button(n.name,()=>{ modal.close(); navigate(n.id); },"crumb"))));
+  more.title = "Show hidden folders";
+  while (hidden <= parts.length - 2) {
+    show([parts[0],more,...parts.slice(hidden+1)]);
+    if (hidden === parts.length - 2 || ![...box.children].some(p => p.scrollWidth > p.clientWidth)) break;
+    hidden++;
+  }
+}
+new ResizeObserver(() => { if ($("crumbs").clientWidth !== crumbWidth) crumbs(); }).observe($("crumbs"));
+
+function details() {
+  const item = focused();
+  if (!item) return;
+  const scanning = !!loading;
+  const root = view.root.id;
+  const isRoot = item.id === root;
+  const ancestors = isRoot ? [] : [...item.chain.slice(item.chain.indexOf(root)+1),item.id];
+  chart.highlight(ancestors);
+  $("hub-name").textContent = item.name;
+  $("hub-size").textContent = size(item.size);
+  $("hub-hint").textContent = scanning && pinned != null ? "Unpin" :
+    isRoot ? (root ? "Go up" : "") : share(item.size);
+  $("hub").disabled = scanning ? pinned == null : !root && selected == null;
+  $("hub").setAttribute("aria-label",scanning ? "Unpin" : selected != null ? "Clear selection" : "Go up one level");
+  $("name").textContent = isRoot && scanning ? "Reading folder" : item.name + (item.incomplete ? " · Partial" : "") + (covered(item) ? " · Pending" : "");
+  $("path").textContent = isRoot && scanning ? view.reading : item.path;
+  $("path").title = $("path").textContent;
+  $("detail-icon").firstElementChild.setAttribute("href",item.folder ? "#folder" : "#file");
+  $("delete").hidden = scanning || mode() === "files" || item.id <= 0 || item.incomplete || covered(item);
+  $("hint").textContent = scanning ? (pinned == null ? "Click a slice to pin it while scanning" : "Pinned · Click the center to unpin") :
+    !view.root.size ? "No file data in this folder" :
+    root ? "Click the center to go up · Select a file for details" :
+    mode() === "demo" ? "Explore the sample or drop your own folder here" : "Click a folder to explore · Select a file for details";
+  for (const row of $("list").querySelectorAll("[data-id]")) {
+    const id = Number(row.dataset.id);
+    row.classList.toggle("active",ancestors.includes(id));
+    row.classList.toggle("selected",id === selected || id === pinned);
+    row.classList.toggle("queued",covered(items.get(id)));
+  }
+}
+function share(n) {
+  const p = view.root.size ? n / view.root.size * 100 : 0;
+  return p > 0 && p < 0.1 ? "<0.1%" : p.toFixed(1) + "%";
+}
+function render(data) {
+  const scanning = data.scanning;
+  const previousScroll = scanning && view?.scanning ? $("list").scrollTop : 0;
+  view = data;
+  items = new Map(data.items.map(item => [item.id,item]));
+  if (!items.has(pinned)) pinned = null;
+  hovered = null;
+  $("choose").disabled = scanning;
+  $("stop").hidden = !scanning;
+  $("details").inert = false;
+  $("sample").hidden = mode() !== "demo";
+  $("rescan").hidden = scanning || mode() === "files";
+  $("filter").hidden = scanning;
+  $("back").disabled = scanning || !back.length;
+  $("forward").disabled = scanning || !forward.length;
+  $("parent").disabled = scanning || !folder;
+  $("levels").textContent = scanning ? "" : levels + (levels === 1 ? " level" : " levels");
+  $("less").disabled = scanning || levels === 1;
+  $("more").disabled = scanning || levels === 8;
+  $("map-title").textContent = scanning ? "Scanning · " + size(view.root.size) : "Space map";
+  $("contents").setAttribute("aria-pressed", !largest);
+  $("largest").setAttribute("aria-pressed", largest);
+  $("results-title").hidden = !(scanning || data.filtered || offset);
+  $("results-title").textContent = scanning ? "Largest so far" : data.filtered ?
+    (data.count > 200 ? "Largest 200 of " + number(data.count) : number(data.count) + " results") :
+    "Items " + number(offset+1) + "–" + number(offset + data.rows.length);
+  $("errors").hidden = !data.skippedCount;
+  $("errors").textContent = data.skippedCount + " skipped";
+  crumbs();
+  const list = $("list");
+  const fragment = document.createDocumentFragment();
+  if (!scanning && offset) fragment.append(button("Previous items",()=>{offset=Math.max(0,offset-200);request();}));
+  if (!data.rows.length) fragment.append(el("p",scanning ? "Reading files…" : data.filtered ? "No matches" : "Empty folder","empty"));
+  for (const {id,color:hue} of data.rows) {
+    const item = items.get(id);
+    const row = button(null,()=>openItem(id),"row");
+    row.dataset.id = id;
+    row.title = item.path;
+    const marker = icon(item.folder ? "folder" : "file");
+    marker.style.color = color(hue);
+    const text = el("span",null,"row-text");
+    text.append(el("b",item.name),el("strong",size(item.size)));
+    if (data.filtered) text.append(el("small",item.path.slice(0,-item.name.length-1),"subpath"));
+    const bar = el("meter");
+    bar.max = data.root.size || 1;
+    bar.value = item.size;
+    bar.style.color = color(hue);
+    bar.setAttribute("aria-label","Share of this folder");
+    text.append(bar,el("small",share(item.size)));
+    row.append(marker,text);
+    if (item.folder && !scanning) row.append(icon("right"));
+    row.onpointerenter = e => {if (e.pointerType !== "touch") hover(id);};
+    row.onpointerleave = () => hover(null);
+    fragment.append(row);
+  }
+  if (!scanning && !data.filtered && offset+data.rows.length<data.count) {
+    fragment.append(button("Next items",()=>{offset+=data.rows.length;request();}));
+  }
+  list.replaceChildren(fragment);
+  list.scrollTop = previousScroll;
+  chart.update(data,scanning ? 5 : levels);
+  updatePlan();
+}
+let lastEstimate = 0;
+function updatePlan() {
+  const demo = mode() === "demo";
+  $("apply").disabled = !pending.size || busy();
+  $("apply").hidden = mode() === "files" || !!loading;
+  $("pending").hidden = !pending.size;
+  $("pending").textContent = pending.size + " pending";
+  const root = view.root;
+  const counts = number(root.files) + (root.files === 1 ? " file · " : " files · ") + number(root.folders) + (root.folders === 1 ? " folder" : " folders");
+  if (pending.size) {
+    const amount = pendingSize();
+    const value = el("strong",size(amount));
+    $("counts").replaceChildren(value," estimated savings · " + size(root.size) + " in view");
+    if (amount !== lastEstimate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const direction = amount > lastEstimate ? 1 : -1;
+      value.animate([{transform:"translateY(" + direction*100 + "%)",opacity:0},
+        {transform:"translateY(0)",opacity:1}], {duration:320,easing:"ease-out"});
+    }
+    lastEstimate = amount;
+  } else {
+    lastEstimate = 0;
+    $("counts").textContent = counts + " · " + size(root.size) + (loading ? "" : demo ? " · Sample" : " · " + (elapsed/1000).toFixed(2) + " s" + (writable() ? "" : " · Read only"));
+  }
+  details();
+}
+
+function queue(item) {
+  if (!item || item.id <= 0 || busy() || modal.open || item.incomplete) return;
+  if (covered(item)) return review();
+  if (mode() !== "demo" && !writable()) return notice("This folder is read-only. Use Choose folder in desktop Chrome or Edge to enable cleanup.");
+  dialog("Delete “" + item.name + "”?",[item.path,mode() === "demo" ?
+    "This is sample data. No real files will be deleted." : "This queues the item. Nothing is deleted until you review and confirm Apply."],
+    [["No"],["Yes",()=>{
+      for (const [id, child] of pending) if (child.chain.includes(item.id)) pending.delete(id);
+      pending.set(item.id,item);
+      updatePlan();
+    },"danger"]]);
+}
+function review() {
+  if (!pending.size || busy()) return;
+  const rows = [...pending.values()].map(item=>{
+    const row = el("div",null,"review-item");
+    row.append(el("span",item.path + " · " + size(item.size)), button("Undo",()=>{
+      pending.delete(item.id);
+      updatePlan();
+      if (pending.size) review(); else modal.close();
+    }));
+    return row;
+  });
+  dialog("Pending deletions",[mode() === "demo" ? "Practice cleanup in this sample. Rescan to reset it." :
+    "Apply permanently deletes the listed items and their contents, bypassing Trash. This cannot be undone.",
+    ...rows, size(pendingSize()) + " estimated · Actual space recovered may differ."],
+    [["Cancel"],["Clear all",()=>{pending.clear();updatePlan();}],["Apply",apply,"danger"]]);
+}
+async function apply() {
+  const job = current;
+  applying = true;
+  try {
+    if (job.mode !== "demo" && await job.handle.requestPermission({mode:"readwrite"}) !== "granted") {
+      throw Error("Write access was not granted. No changes applied.");
+    }
+    $("choose").disabled = $("apply").disabled = true;
+    $("map-title").textContent = "Applying changes…";
+    job.worker.postMessage({type:"apply",ids:[...pending.keys()],folder});
+  } catch (e) { applying=false; notice(e.message); }
+}
+
+$("choose").onclick = async () => {
+  if (busy()) return;
+  if (!window.showDirectoryPicker) return $("picker").click();
+  try {
+    const handle = await window.showDirectoryPicker({mode:"read"});
+    scan({handle});
+  } catch (e) {
+    if (e.name !== "AbortError") dialog("Couldn’t open this location",
+      ["Try a smaller folder or open a read-only copy of the file list."],
+      [["Cancel"],["Choose read-only",()=>$("picker").click(),"primary"]]);
+  }
+};
+$("picker").onchange = e => {
+  if (e.target.files.length) scan({files:[...e.target.files]});
+  else notice("This folder is empty or unreadable.");
+  e.target.value = "";
+};
+$("stop").onclick = stop;
+$("rescan").onclick = () => {
+  if (current?.handle) scan({handle:current.handle});
+  else if (mode() === "demo") scan({demo:true});
+};
+$("copy-path").onclick = async () => {
+  try { await navigator.clipboard.writeText($("path").textContent); notice("Relative path copied."); }
+  catch { dialog("Copy relative path",[$("path").textContent]); }
+};
+$("back").onclick = ()=>historyGo(back,forward);
+$("forward").onclick = ()=>historyGo(forward,back);
+$("parent").onclick = ()=>navigate(view.root.parent >= 0 ? view.root.parent : null);
+$("hub").onclick = () => {
+  if (loading || selected != null) {pinned = selected = hovered = null;details();}
+  else $("parent").click();
+};
+$("less").onclick = ()=>{if (!busy()) {levels--;request();}};
+$("more").onclick = ()=>{if (!busy()) {levels++;request();}};
+$("contents").onclick = ()=>{if (!busy()) {resetFilter();request();}};
+$("largest").onclick = ()=>{if (!busy()) {resetFilter();largest=true;request();}};
+$("query").oninput = ()=>{
+  clearTimeout(searchTimer);
+  offset = 0;
+  selected = null;
+  searchTimer = setTimeout(request,160);
+};
+$("delete").onclick = ()=>queue(items.get(selected) || view.root);
+$("apply").onclick = $("pending").onclick = review;
+$("errors").onclick = ()=>dialog("Partial scan",["Some locations could not be read. Totals exclude their unreadable contents.",...view.skipped]);
+window.addEventListener("keydown",e=>{
+  if (modal.open || applying) return;
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key.toLowerCase() === "o") {e.preventDefault(); $("choose").click(); return;}
+  if (mod && e.key.toLowerCase() === "f" && !loading) {e.preventDefault(); $("query").focus();return;}
+  if (e.target instanceof HTMLInputElement || e.repeat) return;
+  if (e.key === "Escape") {
+    if (loading) stop();
+    else {selected = hovered = null;details();}
+  }
+  if (busy()) return;
+  if (e.key === "Delete" || e.key === "Backspace") {
+    e.preventDefault();
+    queue(focused());
+  }
+  if (mod && ["[","]","ArrowUp"].includes(e.key)) {
+    e.preventDefault();
+    $({"[":"back","]":"forward",ArrowUp:"parent"}[e.key]).click();
+  }
+});
+window.addEventListener("beforeunload",e=>{
+  if (applying || (pending.size && mode() !== "demo")) { e.preventDefault(); e.returnValue = true; }
+});
+window.addEventListener("dragover",e=>{
+  if (!e.dataTransfer.types.includes("Files")) return;
+  e.preventDefault();
+  if (!busy() && !modal.open) $("drop").hidden=false;
+});
+window.addEventListener("dragleave",e=>{if (!e.relatedTarget) $("drop").hidden=true;});
+window.addEventListener("drop",async e=>{
+  e.preventDefault();
+  $("drop").hidden=true;
+  if (busy() || modal.open) return;
+  try {
+    const item = e.dataTransfer.items[0];
+    const handle = await item?.getAsFileSystemHandle?.();
+    if (handle?.kind === "directory") return scan({handle});
+  } catch { /* Some browsers only provide folder access through the picker. */ }
+  notice("Drop one folder in desktop Chrome or Edge, or use Choose folder.");
+});
+$("info").onclick = ()=>{
+  const link = el("a","All apps ↗");
+  link.href = "/apps";
+  dialog("Drive Viewer",[
+    "Choose a folder or drop one here. The sample drive is fictional. Your files and the scan results stay on your device.",
+    "Each ring is one level deeper. Wider slices use more space. Click a folder to explore, a striped slice to list smaller items, or the center to go up. During a scan, click to pin a slice.",
+    "Browsers may restrict drive roots and protected folders. Sizes are file lengths, including separate copies of linked files. Paths start at the selected folder. Drive capacity and free space are unavailable.",
+    "In supported browsers, select a file or open a folder and press Delete to queue it. Review and confirm Apply to permanently delete. Avoid folders containing links to other locations. Other browsers offer read-only scans.",
+    link], [["Close"],["Try sample",()=>scan({demo:true})]]);
+};
+let installPrompt;
+const standalone = matchMedia("(display-mode: standalone)");
+$("install").hidden = standalone.matches || !!navigator.standalone;
+$("install").setAttribute("aria-label","Install app");
+addEventListener("beforeinstallprompt",e=>{e.preventDefault();installPrompt=e;});
+addEventListener("appinstalled",()=>{$("install").hidden=true;});
+$("install").onclick=async()=>{
+  if (!installPrompt) return dialog("Install Drive Viewer",["Use your browser’s Install app or Add to Home Screen option. On a computer, open this page in Chrome or Edge and select the install icon in the address bar."]);
+  const prompt = installPrompt;
+  installPrompt=null;
+  await prompt.prompt();
+};
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/app/drive-viewer-sw.js",{scope:"/app/drive-viewer",updateViaCache:"none"})
+    .then(()=>navigator.serviceWorker.ready).then(()=>{$("offline").textContent="Offline ready";})
+    .catch(()=>{$("offline").textContent="Online only";});
+}
+scan({demo:true});
