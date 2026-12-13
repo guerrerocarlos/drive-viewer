@@ -464,6 +464,7 @@ function updatePlan() {
   // Pending items span the entire scan, even when viewing a single subfolder.
   const total = view.totalSize;
   $("total").textContent = size(total);
+  $("balance").title = pending.size ? "Full scan minus estimated savings after Apply. Values are rounded." : "Total for the entire scan";
   const projection = $("projection");
   projection.hidden = !pending.size;
   if (pending.size) {

@@ -169,7 +169,7 @@ struct BalanceView: View {
         .lineLimit(1).minimumScaleFactor(0.7)
         .accessibilityElement(children: .combine)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.28), value: balance)
-        .help("Total for the entire scan, minus estimated savings after Apply")
+        .help(balance.deduction == nil ? "Total for the entire scan" : "Full scan minus estimated savings after Apply. Values are rounded.")
     }
 }
 

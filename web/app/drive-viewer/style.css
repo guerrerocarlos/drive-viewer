@@ -47,12 +47,12 @@ h2{font-size:15px;letter-spacing:-.25px}
 @media(max-width:365px){.plot-head:has(#trash-size:not([hidden])) #levels{display:none}}
 #chart{position:relative;display:grid;place-items:center;flex:1;min-height:325px}
 canvas{position:absolute;inset:0;display:block;width:100%;height:100%}
-#hub{position:relative;display:flex;flex-direction:column;border-radius:50%;aspect-ratio:1;gap:3px;padding:0 6px;overflow:hidden;justify-content:center;line-height:1.25;background:transparent}
+#hub{container-type:inline-size;position:relative;display:flex;flex-direction:column;border-radius:50%;aspect-ratio:1;gap:3px;padding:0 6px;overflow:hidden;justify-content:center;line-height:1.25;background:transparent}
 #hub:hover:enabled{background:#ffffff07}
 #hub:disabled{opacity:1}
 #hub-name,#hub-hint,#hub-size,.row-text b,.row-text small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:block;max-width:100%}
 #hub-name{font-size:clamp(11px,1.05vw,15px)}
-#hub-size{font-size:clamp(15px,2vw,28px);letter-spacing:-.7px}
+#hub-size{font-size:clamp(12px,17cqi,28px);letter-spacing:-.7px}
 #hub-hint{font-size:11px;color:var(--accent)}
 #hint{text-align:center;margin:9px 14px 20px}
 aside{display:flex;flex-direction:column;background:var(--panel);border-left:1px solid var(--edge);min-width:0}
@@ -104,6 +104,7 @@ button.apply:hover:enabled{background:#70ecaa}
 #apply{min-width:90px}
 #delete{color:#ffa18e}
 #pending,#errors{color:#ffbf8b;padding:6px;background:none}
+#pending{color:#58e69b}
 #counts{overflow:hidden}
 footer{min-height:40px;gap:16px;padding:8px 26px;font-size:12px}
 #privacy{gap:5px;white-space:nowrap}#privacy svg{width:15px;color:#74debd}
@@ -132,7 +133,7 @@ button.danger:hover:not(:disabled){background:#d34c4d}
  #chart{height:clamp(275px,72vw,410px);min-height:0;flex:none}
  #hint{font-size:12px;margin:3px 10px 14px}
  #hub-name,#hub-hint{font-size:10px}
- #hub-size{font-size:14px}
+ #hub-size{font-size:min(17cqi,14px)}
  aside{border:0;border-top:1px solid var(--edge);flex:1}
  #list{height:auto;max-height:58dvh;flex:auto}
  #filter{padding:12px 16px}

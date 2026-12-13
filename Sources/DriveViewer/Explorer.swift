@@ -58,7 +58,6 @@ struct Explorer: View {
             HStack(spacing: 12) {
                 Text("\(browser.current.files.formatted()) " + (browser.current.files == 1 ? "file" : "files"))
                 Text("\(browser.current.folders.formatted()) " + (browser.current.folders == 1 ? "folder" : "folders"))
-
                 Text(bytes(browser.current.bytes))
                 Spacer()
                 if browser.tree.skipped > 0 {
@@ -135,6 +134,10 @@ struct Explorer: View {
                 IconButton("xmark.circle", "Clear selection") { browser.selected = nil }
             }
             Spacer(minLength: 0)
+            let item = browser.tree.entries[browser.pathTarget]
+            if item.incomplete { Text("Partial").foregroundStyle(.orange) }
+            if item.kind == .duplicateLink { Text("Already counted").foregroundStyle(Color.muted) }
+            if item.kind == .symbolicLink { Text("Symbolic link").foregroundStyle(Color.muted) }
         }.padding(.horizontal, 16).frame(height: 48)
     }
 
@@ -157,7 +160,6 @@ struct Explorer: View {
         .foregroundStyle(id == browser.pathTarget ? Color.white : Color.muted)
         .help(browser.tree.url(of: id).path)
     }
-
 }
 
 private struct StorageBreakdown: View {

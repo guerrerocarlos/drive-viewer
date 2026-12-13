@@ -156,6 +156,8 @@ async function test(url) {
     assert.equal(await page.evaluate(()=>window.copied),"Viewer-test/Nested/large.bin");
     await stage();
     await wait("#projection","− 123.46 KB = 60 B");
+    assert.equal(await sel("#total").innerText(),"123.52 KB");
+    assert.equal(await sel("#pending").evaluate(el=>getComputedStyle(el).color),"rgb(88, 230, 155)");
     const background = s=>sel(s).evaluate(el=>getComputedStyle(el).backgroundColor);
     const green = await background("#apply");
     assert.equal(green,"rgb(82, 223, 148)");
@@ -176,10 +178,12 @@ async function test(url) {
     await wait("#pending","2 pending");
     await sel("#undo").click();
     await wait("#pending","2 pending");
+    await wait("#projection","− 123.52 KB = 0 B");
     assert.ok(await sel("#delete").isVisible());
     assert.deepEqual(await arcColor(),[72,75,80]);
     await sel("#undo").click();
     await wait("#pending","1 pending");
+    await wait("#projection","− 123.46 KB = 60 B");
     await sel("#undo").click();
     assert.deepEqual(await arcColor(),normal);
     assert.equal(await sel("#list .row.queued").count(),0);
@@ -192,6 +196,7 @@ async function test(url) {
       await page.setViewportSize({width,height:800});
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
       assert.ok(await sel("#undo").isVisible());
+      assert.ok(await sel("#hub-size").evaluate(el=>el.scrollWidth <= el.clientWidth));
       if (width === 390 && process.env.SHOTS) await page.screenshot({path:process.env.SHOTS+"/queue-mobile.png"});
     }
     await page.setViewportSize({width:1220,height:800});
