@@ -24,7 +24,6 @@
   <symbol id="file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v6h5"/></symbol>
   <symbol id="drive" viewBox="0 0 24 24"><path d="M2 14 5 5h14l3 9M3 13h18q1 0 1 2v3q0 2-2 2H4q-2 0-2-2v-3q0-2 1-2ZM6 16.5h1m3 0h1"/></symbol>
   <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5q0-2-2-2H5Q3 3 3 5v8q0 2 2 2"/></symbol>
-  <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7"/></symbol>
   <symbol id="left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
   <symbol id="right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
   <symbol id="up" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
@@ -35,7 +34,7 @@
   <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM9 12l2 2 4-5"/></symbol>
 </svg>
 <header>
-  <img src="/app/drive-viewer/icon-192.png" alt="" width="42" height="42"><h1>Drive Viewer</h1><span id="version">v1.3.0</span>
+  <img src="/app/drive-viewer/icon-192.png" alt="" width="42" height="42"><h1>Drive Viewer</h1><span id="version">v1.3.1</span>
   <div class="grow"></div>
   <button id="install" class="subtle" hidden><svg><use href="#download"/></svg>Install web app</button>
   <button id="info" class="icon" aria-label="How to use Drive Viewer" title="How to use Drive Viewer"><svg><use href="#help"/></svg></button>
@@ -93,7 +92,7 @@
       <span id="projection" hidden>− <span id="deduction"></span> = <strong id="remaining"></strong></span>
     </div>
     <div class="grow"></div>
-    <button class="icon" id="delete" title="Queue deletion" hidden><svg><use href="#trash"/></svg></button>
+    <button id="delete" title="Queue deletion" hidden>Delete…</button>
     <button id="pending" hidden></button>
     <div id="controls" hidden>
       <button id="undo" disabled>Undo</button>

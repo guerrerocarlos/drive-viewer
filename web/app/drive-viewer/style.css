@@ -132,6 +132,7 @@ button.danger:hover:not(:disabled){background:#d34c4d}
  #filter{padding:12px 16px}
  #details{padding:9px 14px;gap:7px;min-height:66px;position:sticky;bottom:0;box-shadow:0 -4px 10px #0001}
  #apply{min-width:0;padding:8px 12px}
+ #delete{font-size:13px;padding:8px 10px}
  #pending{font-size:12px;padding:0}
  footer{padding:9px 14px;gap:7px;flex-wrap:wrap;font-size:11px}
 }

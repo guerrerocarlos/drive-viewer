@@ -145,8 +145,9 @@ async function test(url) {
     });
     await page.mouse.move(5,5);
     const normal = await arcColor();
+    assert.equal(await sel("#trash, #delete svg").count(),0);
     const stage = async()=>{
-      await sel("#delete").click();
+      await page.getByRole("button",{name:"Delete…",exact:true}).click();
       await confirm("Yes");
     };
     await row("large.bin").click();

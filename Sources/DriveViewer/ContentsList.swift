@@ -119,7 +119,9 @@ struct ItemRow: View {
         let pending = browser.plan.covering(id, in: browser.tree)
         Button { browser.open(id) } label: {
             HStack(spacing: 10) {
-                Image(systemName: pending != nil ? "trash.fill" : item.icon).foregroundStyle(pending != nil ? .orange : color).font(.system(size: 17))
+                Image(systemName: item.icon)
+                    .foregroundStyle(pending != nil ? Color.muted : color)
+                    .font(.system(size: 17))
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
