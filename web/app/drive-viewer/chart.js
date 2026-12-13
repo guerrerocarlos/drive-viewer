@@ -10,6 +10,7 @@ export class Chart {
     this.arcs = [];
     this.levels = 5;
     this.focus = new Set();
+    this.queued = new Set();
     this.resize = new ResizeObserver(() => this.fit());
     this.resize.observe(canvas);
     canvas.onpointermove = e => {
@@ -127,16 +128,17 @@ export class Chart {
     if (width < 0.5 || a.end <= a.start || alpha <= 0) return;
     const ctx = this.ctx;
     const gap = Math.min((a.end-a.start)*0.14,1.05/(turn*r));
+    const queued = this.queued.has(a.id);
     const active = this.focus.has(a.id);
     const shade = a.depth ? 1-a.depth*0.063-(a.id%4+4)%4*0.068 : 1;
-    ctx.globalAlpha = alpha * (active ? 1 : shade * (this.focus.size ? 0.4 : 1));
-    ctx.strokeStyle = color(a.color);
+    ctx.globalAlpha = alpha * (queued || active ? 1 : shade * (this.focus.size ? 0.4 : 1));
+    ctx.strokeStyle = queued ? "#484b50" : color(a.color);
     ctx.setLineDash(a.id < 0 ? [3,2] : []);
     ctx.lineWidth = width;
     ctx.beginPath();
     ctx.arc(0,0,r,(a.start+gap-0.25)*turn,(a.end-gap-0.25)*turn);
     ctx.stroke();
-    if (active) {
+    if (active && !queued) {
       ctx.strokeStyle = "#ffffff42";
       ctx.stroke();
     }

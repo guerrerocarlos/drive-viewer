@@ -56,7 +56,11 @@
     <button class="icon" id="back" title="Back" disabled><svg><use href="#left"/></svg></button>
     <button class="icon" id="forward" title="Forward" disabled><svg><use href="#right"/></svg></button>
     <button class="icon" id="parent" title="Enclosing folder" disabled><svg><use href="#up"/></svg></button>
-    <span class="separator"></span><div id="crumbs"></div>
+    <span class="separator"></span>
+    <div id="breadcrumb">
+      <div id="crumbs"></div>
+      <button class="icon" id="copy-path" title="Copy relative path"><svg><use href="#copy"/></svg></button>
+    </div>
     <button class="icon" title="Rescan" id="rescan" hidden><svg><use href="#refresh"/></svg></button>
     <button id="stop" hidden>Stop scan</button>
   </nav>
@@ -85,11 +89,18 @@
   </div>
   <section id="details" aria-label="Item details">
     <svg id="detail-icon"><use href="#folder"/></svg>
-    <div id="identity"><strong id="name"></strong><div><span id="path" dir="auto"></span><button class="icon" id="copy-path" title="Copy relative path"><svg><use href="#copy"/></svg></button></div></div>
+    <div id="identity">
+      <strong id="name"></strong>
+      <div id="savings" role="status" hidden>Estimated savings <strong id="estimate">0 B</strong></div>
+    </div>
     <div class="grow"></div>
     <button class="icon" id="delete" title="Queue deletion" hidden><svg><use href="#trash"/></svg></button>
     <button id="pending" hidden></button>
-    <button id="apply" disabled>Apply</button>
+    <div id="controls" hidden>
+      <button id="undo" disabled>Undo</button>
+      <button id="discard" disabled>Discard all</button>
+      <button id="apply" disabled>Apply</button>
+    </div>
   </section>
   <footer><button id="native" class="subtle"><svg><use href="#download"/></svg>Get the Mac app</button><span id="counts"></span><button id="errors" hidden></button><div class="grow"></div><span id="privacy"><svg><use href="#shield"/></svg>Local only</span><span id="offline"></span></footer>
 </main>

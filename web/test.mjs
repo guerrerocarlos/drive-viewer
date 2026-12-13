@@ -22,7 +22,8 @@ const server = createServer(async (request, response) => {
 async function test(url) {
   const browser = await chromium.launch({channel:"chrome",headless:true});
   try {
-    const page = await browser.newPage({viewport:{width:1220,height:800},reducedMotion:"reduce"});
+    const context = await browser.newContext({viewport:{width:1220,height:800},reducedMotion:"reduce"});
+    const page = await context.newPage();
     const problems = [];
     page.setDefaultTimeout(10000);
     page.on("pageerror",e=>problems.push(e.message));
@@ -55,9 +56,30 @@ async function test(url) {
         window.dispatchEvent(event);
       };
     });
+    const install = "brew install guerrerocarlos/tap/drive-viewer guerrerocarlos/tap/drive-viewer-app";
+    for (const [platform,touches,native] of [["macOS",0,true],["MacIntel",5,false],["Windows",0,false],["Linux",0,false]]) {
+      const tab = await page.context().newPage();
+      await tab.addInitScript(({platform,touches})=>{
+        Object.defineProperties(navigator,{
+          userAgentData:{value:{platform}},
+          platform:{value:platform},
+          maxTouchPoints:{value:touches}
+        });
+      },{platform,touches});
+      await tab.goto(url);
+      await tab.evaluate(()=>{
+        const event = new Event("beforeinstallprompt",{cancelable:true});
+        event.prompt = async()=>{ window.prompted=true; };
+        window.dispatchEvent(event);
+      });
+      await tab.getByRole("button",{name:native ? "Install App" : "Install web app",exact:true}).click();
+      if (native) await tab.locator("dialog[open]").filter({hasText:install}).waitFor();
+      assert.equal(await tab.evaluate(()=>!!window.prompted),!native);
+      await tab.close();
+    }
+    console.log("Mac Homebrew and Windows, Linux and tablet browser installs passed");
     await sel("#start").click();
     await wait("#message","system files");
-    const install = "brew install guerrerocarlos/tap/drive-viewer guerrerocarlos/tap/drive-viewer-app";
     if (process.env.SHOTS) await page.screenshot({path:process.env.SHOTS+"/brew.png"});
     await confirm("Copy command");
     assert.equal(await page.evaluate(()=>window.copied),install);
@@ -113,6 +135,67 @@ async function test(url) {
     await sel("#contents").click();
     await row("Nested").click();
     await wait("#list","large.bin");
+    assert.equal(await sel("#details #path, #details #copy-path").count(),0);
+    const arcColor = () => sel("canvas").evaluate(canvas=>{
+      const x = canvas.width/2+Math.min(canvas.width,canvas.height)*0.3;
+      return [...canvas.getContext("2d").getImageData(x,canvas.height/2,1,1).data].slice(0,3);
+    });
+    const normal = await arcColor();
+    const stage = async()=>{
+      await sel("#delete").click();
+      await confirm("Yes");
+    };
+    await row("large.bin").click();
+    await wait("#crumbs","large.bin");
+    await sel("nav #copy-path").click();
+    assert.equal(await page.evaluate(()=>window.copied),"Viewer-test/Nested/large.bin");
+    await stage();
+    await wait("#details #savings","123.5 KB");
+    assert.doesNotMatch(await sel("#counts").innerText(),/savings/);
+    assert.equal(await sel("#list .row.queued").count(),1);
+    assert.deepEqual(await arcColor(),[72,75,80]);
+    assert.notDeepEqual(normal,[72,75,80]);
+    await sel("#parent").click();
+    await wait("#list","keep.txt");
+    await row("keep.txt").click();
+    await stage();
+    await wait("#pending","2 pending");
+    await wait("#estimate","123.5 KB");
+    await row("Nested").click();
+    await wait("#list","large.bin");
+    await stage();
+    await wait("#pending","2 pending");
+    await sel("#undo").click();
+    await wait("#pending","2 pending");
+    assert.ok(await sel("#delete").isVisible());
+    assert.deepEqual(await arcColor(),[72,75,80]);
+    await sel("#undo").click();
+    await wait("#pending","1 pending");
+    await sel("#undo").click();
+    assert.deepEqual(await arcColor(),normal);
+    assert.equal(await sel("#list .row.queued").count(),0);
+    await stage();
+    await sel("#parent").click();
+    await wait("#list","keep.txt");
+    assert.equal(await row("Nested").evaluate(r=>r.classList.contains("queued")),true);
+    if (process.env.SHOTS) await page.screenshot({path:process.env.SHOTS+"/queued.png"});
+    for (const width of [1024,791,670,390,320]) {
+      await page.setViewportSize({width,height:800});
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
+      assert.ok(await sel("#undo").isVisible());
+      if (width === 390 && process.env.SHOTS) await page.screenshot({path:process.env.SHOTS+"/queue-mobile.png"});
+    }
+    await page.setViewportSize({width:1220,height:800});
+    await row("keep.txt").click();
+    await stage();
+    await sel("#discard").click();
+    assert.equal(await sel("#list .row.queued").count(),0);
+    await wait("#estimate","0 B");
+    for (const id of ["undo","apply","discard"]) assert.ok(await sel("#"+id).isDisabled());
+    assert.deepEqual(await page.evaluate(async()=>(await Array.fromAsync(window.fixture.keys())).sort()),["Nested","keep.txt"]);
+    await row("Nested").click();
+    await wait("#list","large.bin");
+    console.log("Breadcrumb copying, staged colors, savings, nested undo and discard passed");
     await sel("#delete").click();
     await wait("#message","Viewer-test/Nested");
     await confirm("Yes");

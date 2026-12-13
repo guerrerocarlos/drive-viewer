@@ -45,7 +45,25 @@ function dialog(title, lines, actions = []) {
 let current, loading, applying = false, view, items = new Map();
 let levels = 5, selected = null, hovered = null, pinned = null, token = 0, elapsed = 0;
 let folder = 0, offset = 0, largest = false, searchTimer, crumbWidth = 0;
-const back = [], forward = [], pending = new Map();
+// Keep the order of staging even when a parent subsumes earlier file selections.
+const back = [], forward = [], staged = new Map(), pending = new Map();
+function clearPlan() {
+  staged.clear();
+  pending.clear();
+}
+function restore(id) {
+  if (busy() || !staged.delete(id)) return;
+  pending.clear();
+  for (const [key,item] of staged) {
+    if (!item.chain.some(p => p !== key && staged.has(p))) pending.set(key,item);
+  }
+  updatePlan();
+}
+function discard() {
+  if (busy()) return;
+  clearPlan();
+  updatePlan();
+}
 const chart = new Chart(document.querySelector("canvas"),$("hub"),hover,openItem);
 const busy = () => !!loading || applying;
 const mode = () => (loading || current)?.mode;
@@ -79,7 +97,8 @@ function accessBlocked(e) {
 function scan(input) {
   if (busy()) return;
   if (pending.size && !confirm("Discard pending deletions and start a new scan? No files will be deleted.")) return;
-  pending.clear();
+  clearPlan();
+  chart.queued.clear();
   notice("");
   clearTimeout(searchTimer);
   const worker = new Worker(new URL("./worker.js",import.meta.url),{type:"module"});
@@ -93,10 +112,12 @@ function scan(input) {
   $("map-title").textContent = "Scanning…";
   $("hint").textContent = "Reading folder…";
   $("name").textContent = "Reading folder";
-  $("path").textContent = input.handle?.name || input.files?.[0]?.webkitRelativePath.split("/")[0] || "Selected folder";
-  $("crumbs").replaceChildren();
+  $("crumbs").textContent = input.handle?.name || input.files?.[0]?.webkitRelativePath.split("/")[0] || "Selected folder";
+  $("copy-path").disabled = true;
+  $("identity").classList.remove("queued");
+  $("detail-icon").classList.remove("queued");
   $("counts").textContent = "Starting scan…";
-  for (const id of ["errors", "apply", "pending", "delete", "results-title"]) $(id).hidden = true;
+  for (const id of ["errors", "controls", "savings", "pending", "delete", "results-title"]) $(id).hidden = true;
   $("list").replaceChildren();
   $("filter").hidden = true;
   $("details").inert = true;
@@ -112,7 +133,7 @@ function scan(input) {
     if (data.type === "error") return fail(job,data.message,accessBlocked(data));
     if (data.type === "applied") {
       applying = false;
-      pending.clear();
+      clearPlan();
       back.length = forward.length = 0;
       move(data.folder);
       if (data.errors.length) dialog("Some items could not be removed",["Rescan to check the folder.", ...data.errors.slice(0,10)]);
@@ -207,11 +228,24 @@ function openItem(id) {
     details();
   }
 }
+function pathItem() {
+  return items.get(pinned ?? selected) || view.root;
+}
+function displayedPath() {
+  return view.scanning && pinned == null && view.reading ? view.reading : pathItem().path;
+}
 function crumbs() {
-  if (!view) return;
+  if (!view || (loading && !view.scanning)) return;
   const box = $("crumbs");
-  const all = view.crumbs;
-  const parts = all.map(n => button(n.name,()=>navigate(n.id)));
+  const target = pathItem();
+  const names = target.path.split("/");
+  const all = target.chain.map((id,i) => ({id, name:names[i]}));
+  box.title = displayedPath();
+  $("copy-path").disabled = false;
+  const parts = all.map(n => button(n.name,()=>{
+    if (n.id === target.id && !target.folder) openItem(n.id);
+    else navigate(n.id);
+  }));
   for (const part of parts) part.title = part.textContent;
   const disk = icon("drive");
   disk.classList.add("disk");
@@ -219,8 +253,12 @@ function crumbs() {
     box.replaceChildren(disk);
     list.forEach((part,i) => { if (i) box.append(icon("right")); box.append(part); });
   }
+  crumbWidth = $("breadcrumb").clientWidth;
+  if (view.scanning && pinned == null) {
+    box.replaceChildren(disk,el("span",box.title,"reading"));
+    return;
+  }
   show(parts);
-  crumbWidth = box.clientWidth;
   if (parts.length <= 2 || !parts.some(p => p.scrollWidth > p.clientWidth)) return;
   let hidden = 1;
   const more = button("…",()=>dialog("Enclosing folders",all.slice(1,hidden+1).map(n =>
@@ -232,7 +270,7 @@ function crumbs() {
     hidden++;
   }
 }
-new ResizeObserver(() => { if ($("crumbs").clientWidth !== crumbWidth) crumbs(); }).observe($("crumbs"));
+new ResizeObserver(() => { if ($("breadcrumb").clientWidth !== crumbWidth) crumbs(); }).observe($("breadcrumb"));
 
 function details() {
   const item = focused();
@@ -248,11 +286,15 @@ function details() {
     isRoot ? (root ? "Go up" : "") : share(item.size);
   $("hub").disabled = scanning ? pinned == null : !root && selected == null;
   $("hub").setAttribute("aria-label",scanning ? "Unpin" : selected != null ? "Clear selection" : "Go up one level");
-  $("name").textContent = isRoot && scanning ? "Reading folder" : item.name + (item.incomplete ? " · Partial" : "") + (covered(item) ? " · Pending" : "");
-  $("path").textContent = isRoot && scanning ? view.reading : item.path;
-  $("path").title = $("path").textContent;
-  $("detail-icon").firstElementChild.setAttribute("href",item.folder ? "#folder" : "#file");
-  $("delete").hidden = scanning || mode() === "files" || item.id <= 0 || item.incomplete || covered(item);
+  const target = pathItem();
+  const queued = covered(target);
+  $("name").textContent = scanning && pinned == null ? "Reading folder" : target.name + (target.incomplete ? " · Partial" : "") + (queued ? " · Pending" : "");
+  if ($("crumbs").title !== displayedPath()) crumbs();
+  $("identity").classList.toggle("queued",queued);
+  $("detail-icon").classList.toggle("queued",queued);
+  $("detail-icon").firstElementChild.setAttribute("href",target.folder ? "#folder" : "#file");
+  $("delete").hidden = scanning || !writable() || target.id <= 0 || target.incomplete || queued;
+  $("delete").title = "Queue deletion of " + target.name;
   $("hint").textContent = scanning ? (pinned == null ? "Click a slice to pin it while scanning" : "Pinned · Click the center to unpin") :
     !view.root.size ? "No file data in this folder" :
     root ? "Click the center to go up · Select a file for details" :
@@ -274,6 +316,7 @@ function render(data) {
   view = data;
   items = new Map(data.items.map(item => [item.id,item]));
   if (!items.has(pinned)) pinned = null;
+  if (!items.has(selected)) selected = null;
   hovered = null;
   $("choose").disabled = scanning;
   $("stop").hidden = !scanning;
@@ -306,14 +349,13 @@ function render(data) {
     row.dataset.id = id;
     row.title = item.path;
     const marker = icon(item.folder ? "folder" : "file");
-    marker.style.color = color(hue);
+    row.style.setProperty("--item-color",color(hue));
     const text = el("span",null,"row-text");
     text.append(el("b",item.name),el("strong",size(item.size)));
     if (data.filtered) text.append(el("small",item.path.slice(0,-item.name.length-1),"subpath"));
     const bar = el("meter");
     bar.max = data.root.size || 1;
     bar.value = item.size;
-    bar.style.color = color(hue);
     bar.setAttribute("aria-label","Share of this folder");
     text.append(bar,el("small",share(item.size)));
     row.append(marker,text);
@@ -332,25 +374,26 @@ function render(data) {
 }
 let lastEstimate = 0;
 function updatePlan() {
-  $("apply").disabled = !pending.size || busy();
-  $("apply").hidden = mode() === "files" || !!loading;
+  const canEdit = writable() && !loading;
+  $("controls").hidden = $("savings").hidden = !canEdit;
+  for (const id of ["undo","discard","apply","pending"]) $(id).disabled = !pending.size || busy();
   $("pending").hidden = !pending.size;
   $("pending").textContent = pending.size + " pending";
   const root = view.root;
   const counts = number(root.files) + (root.files === 1 ? " file · " : " files · ") + number(root.folders) + (root.folders === 1 ? " folder" : " folders");
+  $("counts").textContent = counts + " · " + size(root.size) + (loading ? "" : " · " + (elapsed/1000).toFixed(2) + " s" + (writable() ? "" : " · Read only"));
+  const amount = pendingSize();
+  const value = $("estimate");
+  value.textContent = size(amount);
+  if (canEdit && amount !== lastEstimate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const direction = amount > lastEstimate ? 1 : -1;
+    value.animate([{transform:"translateY(" + direction*100 + "%)",opacity:0},
+      {transform:"translateY(0)",opacity:1}], {duration:320,easing:"ease-out"});
+  }
+  lastEstimate = amount;
+  chart.queued.clear();
   if (pending.size) {
-    const amount = pendingSize();
-    const value = el("strong",size(amount));
-    $("counts").replaceChildren(value," estimated savings · " + size(root.size) + " in view");
-    if (amount !== lastEstimate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const direction = amount > lastEstimate ? 1 : -1;
-      value.animate([{transform:"translateY(" + direction*100 + "%)",opacity:0},
-        {transform:"translateY(0)",opacity:1}], {duration:320,easing:"ease-out"});
-    }
-    lastEstimate = amount;
-  } else {
-    lastEstimate = 0;
-    $("counts").textContent = counts + " · " + size(root.size) + (loading ? "" : " · " + (elapsed/1000).toFixed(2) + " s" + (writable() ? "" : " · Read only"));
+    for (const item of items.values()) if (covered(item)) chart.queued.add(item.id);
   }
   details();
 }
@@ -362,6 +405,7 @@ function queue(item) {
   dialog("Delete “" + item.name + "”?",[item.path,"This queues the item. Nothing is deleted until you review and confirm Apply."],
     [["No"],["Yes",()=>{
       for (const [id, child] of pending) if (child.chain.includes(item.id)) pending.delete(id);
+      staged.set(item.id,item);
       pending.set(item.id,item);
       updatePlan();
     },"danger"]]);
@@ -371,19 +415,19 @@ function review() {
   const rows = [...pending.values()].map(item=>{
     const row = el("div",null,"review-item");
     row.append(el("span",item.path + " · " + size(item.size)), button("Undo",()=>{
-      pending.delete(item.id);
-      updatePlan();
+      restore(item.id);
       if (pending.size) review(); else modal.close();
     }));
     return row;
   });
   dialog("Pending deletions",["Apply permanently deletes the listed items and their contents, bypassing Trash. This cannot be undone.",
     ...rows, size(pendingSize()) + " estimated · Actual space recovered may differ."],
-    [["Cancel"],["Clear all",()=>{pending.clear();updatePlan();}],["Apply",apply,"danger"]]);
+    [["Cancel"],["Discard all",discard],["Apply",apply,"danger"]]);
 }
 async function apply() {
   const job = current;
   applying = true;
+  updatePlan();
   try {
     if (await job.handle.requestPermission({mode:"readwrite"}) !== "granted") {
       throw Error("Write access was not granted. No changes applied.");
@@ -391,7 +435,7 @@ async function apply() {
     $("choose").disabled = $("apply").disabled = true;
     $("map-title").textContent = "Applying changes…";
     job.worker.postMessage({type:"apply",ids:[...pending.keys()],folder});
-  } catch (e) { applying=false; notice(e.message); }
+  } catch (e) { applying=false; updatePlan(); notice(e.message); }
 }
 
 $("native").onclick = () => nativeInstall();
@@ -425,8 +469,9 @@ $("rescan").onclick = () => {
   if (current?.handle) scan({handle:current.handle});
 };
 $("copy-path").onclick = async () => {
-  try { await navigator.clipboard.writeText($("path").textContent); notice("Relative path copied."); }
-  catch { dialog("Copy relative path",[$("path").textContent]); }
+  const path = displayedPath();
+  try { await navigator.clipboard.writeText(path); notice("Relative path copied."); }
+  catch { dialog("Copy relative path",[path]); }
 };
 $("back").onclick = ()=>historyGo(back,forward);
 $("forward").onclick = ()=>historyGo(forward,back);
@@ -443,9 +488,12 @@ $("query").oninput = ()=>{
   clearTimeout(searchTimer);
   offset = 0;
   selected = null;
+  details();
   searchTimer = setTimeout(request,160);
 };
-$("delete").onclick = ()=>queue(items.get(selected) || view.root);
+$("delete").onclick = ()=>queue(pathItem());
+$("undo").onclick = () => restore([...pending.keys()].at(-1));
+$("discard").onclick = discard;
 $("apply").onclick = $("pending").onclick = review;
 $("errors").onclick = ()=>dialog("Partial scan",["Some locations could not be read. Totals exclude their unreadable contents.",...view.skipped]);
 window.addEventListener("keydown",e=>{
@@ -499,16 +547,19 @@ $("info").onclick = ()=>{
     "Choose a folder or drop a drive or folder here. Your files and the scan results stay on your device.",
     "Each ring is one level deeper. Wider slices use more space. Click a folder to explore, a striped slice to list smaller items, or the center to go up. During a scan, click to pin a slice.",
     "Browsers may restrict drive roots and protected folders. Sizes are file lengths, including separate copies of linked files. Paths start at the selected folder. Drive capacity and free space are unavailable.",
-    "In supported browsers, select a file or open a folder and press Delete to queue it. Review and confirm Apply to permanently delete. Avoid folders containing links to other locations. Other browsers offer read-only scans.",
+    "In supported browsers, select a file or open a folder and press Delete to queue it. Queued items turn dark gray. Undo removes the most recent change. Discard all clears the queue. Review and confirm Apply to permanently delete. Avoid folders containing links to other locations. Other browsers offer read-only scans.",
     link], [["Close"],["Get the Mac app",()=>nativeInstall()]]);
 };
+const mac = /^Mac/i.test(navigator.userAgentData?.platform || navigator.platform) && navigator.maxTouchPoints <= 1;
 let installPrompt;
 const standalone = matchMedia("(display-mode: standalone)");
-$("install").hidden = standalone.matches || !!navigator.standalone;
-$("install").setAttribute("aria-label","Install web app");
-addEventListener("beforeinstallprompt",e=>{e.preventDefault();installPrompt=e;});
-addEventListener("appinstalled",()=>{$("install").hidden=true;});
+$("install").hidden = !mac && (standalone.matches || !!navigator.standalone);
+if (mac) $("install").replaceChildren(icon("download"),"Install App");
+$("install").setAttribute("aria-label",mac ? "Install App" : "Install web app");
+addEventListener("beforeinstallprompt",e=>{e.preventDefault();if (!mac) installPrompt=e;});
+addEventListener("appinstalled",()=>{if (!mac) $("install").hidden=true;});
 $("install").onclick=async()=>{
+  if (mac) return nativeInstall();
   if (!installPrompt) return dialog("Install Drive Viewer",["Use your browser’s Install app or Add to Home Screen option. On a computer, open this page in Chrome or Edge and select the install icon in the address bar."]);
   const prompt = installPrompt;
   installPrompt=null;

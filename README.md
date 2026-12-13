@@ -16,7 +16,9 @@ Review the [formula](https://github.com/guerrerocarlos/homebrew-tap/blob/main/Fo
 
 ## Web app
 
-Drop a drive or folder on the empty workspace, or click to choose a folder. If your browser blocks a protected drive, use **Get the Mac app** for installation instructions. A web worker builds the map from file metadata and keeps the results in memory. File contents and names stay on your device. Once the footer says **Offline ready**, you can reopen the app without a connection. Choose **Install web app** to run it in a separate window.
+Drop a drive or folder on the empty workspace, or click to choose a folder. If your browser blocks a protected drive, use **Get the Mac app** for installation instructions. A web worker builds the map from file metadata and keeps the results in memory. File contents and names stay on your device. Once the footer says **Offline ready**, you can reopen the app without a connection. On Mac, **Install App** opens the native Homebrew instructions. Other platforms offer **Install web app**.
+
+The top path and copy button follow the current folder or selected file. Staged items and their contents turn dark gray. The lower left shows estimated savings across all pending items. **Undo** reverses the latest staging action, including reinstating earlier selections inside a folder. **Discard all** clears the queue. Neither changes the files.
 
 Desktop Chrome and Edge support dropping a folder, rescanning and requesting write permission at the final **Apply** step. Review the relative paths carefully. Deletion bypasses Trash and can partially succeed if permissions or files change mid-operation. The app checks names, file sizes and modification times before removal. Avoid folders containing links to other locations. Browsers with only a directory file picker get read-only exploration. Empty folders may be absent in this mode.
 
