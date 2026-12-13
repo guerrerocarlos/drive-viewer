@@ -9,10 +9,10 @@ The native macOS 14+ app is designed for exploring disk usage. It uses SwiftUI a
 On macOS 14 or later with [Homebrew](https://brew.sh), paste this command into Terminal.
 
 ```sh
-brew install guerrerocarlos/tap/drive-viewer guerrerocarlos/tap/drive-viewer-app
+brew install guerrerocarlos/tap/drive-viewer && drive-viewer
 ```
 
-Review the [formula](https://github.com/guerrerocarlos/homebrew-tap/blob/main/Formula/drive-viewer.rb) and [shortcut cask](https://github.com/guerrerocarlos/homebrew-tap/blob/main/Casks/drive-viewer-app.rb) if asked to trust them. The app is ad hoc signed and has no Apple notarization. Open Drive Viewer in Applications or run `drive-viewer`. To upgrade, quit the app and run `brew upgrade guerrerocarlos/tap/drive-viewer`.
+Review the [formula](https://github.com/guerrerocarlos/homebrew-tap/blob/main/Formula/drive-viewer.rb) if Homebrew asks for trust. The app is ad hoc signed and has no Apple notarization. The command opens Drive Viewer. On first launch, the Homebrew app adds a shortcut to `/Applications`, falling back to `~/Applications` if the shared folder isn’t writable. The shortcut follows upgrades. Existing apps and shortcuts stay in place. To restore the icon, choose **Drive Viewer → Add to Applications**. If you already use the shortcut cask, keep it to manage your existing shortcut. When uninstalling the formula, move the app-created shortcut to the Trash. To upgrade, quit the app and run `brew upgrade guerrerocarlos/tap/drive-viewer`.
 
 ## Web app
 

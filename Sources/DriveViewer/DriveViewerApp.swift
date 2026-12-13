@@ -10,6 +10,7 @@ struct DriveViewerApp: App {
         Window("Drive Viewer", id: "main") {
             Workspace(model: model)
                 .preferredColorScheme(.dark)
+                .task { await ApplicationsShortcut.add(automatic: true) }
                 .frame(minWidth: 880, minHeight: 580)
                 .onAppear {
                     if let index = CommandLine.arguments.firstIndex(of: "--scan"),
@@ -21,6 +22,13 @@ struct DriveViewerApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1120, height: 740)
         .commands {
+            CommandGroup(after: .appInfo) {
+                if ApplicationsShortcut.current != nil {
+                    Button("Add to Applications") {
+                        Task { await ApplicationsShortcut.add(automatic: false) }
+                    }
+                }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Choose Folder…") { model.choose() }.keyboardShortcut("o")
                     .disabled(model.running)

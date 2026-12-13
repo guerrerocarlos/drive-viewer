@@ -56,7 +56,7 @@ async function test(url) {
         window.dispatchEvent(event);
       };
     });
-    const install = "brew install guerrerocarlos/tap/drive-viewer guerrerocarlos/tap/drive-viewer-app";
+    const install = "brew install guerrerocarlos/tap/drive-viewer && drive-viewer";
     for (const [platform,touches,native] of [["macOS",0,true],["MacIntel",5,false],["Windows",0,false],["Linux",0,false]]) {
       const tab = await page.context().newPage();
       await tab.addInitScript(({platform,touches})=>{

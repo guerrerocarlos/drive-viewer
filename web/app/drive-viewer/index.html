@@ -34,7 +34,7 @@
   <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM9 12l2 2 4-5"/></symbol>
 </svg>
 <header>
-  <img src="/app/drive-viewer/icon-192.png" alt="" width="42" height="42"><h1>Drive Viewer</h1><span id="version">v1.4.0</span>
+  <img src="/app/drive-viewer/icon-192.png" alt="" width="42" height="42"><h1>Drive Viewer</h1><span id="version">v1.4.1</span>
   <div class="grow"></div>
   <button id="install" class="subtle" hidden><svg><use href="#download"/></svg>Download web app</button>
   <button id="info" class="icon" aria-label="How to use Drive Viewer" title="How to use Drive Viewer"><svg><use href="#help"/></svg></button>
@@ -109,10 +109,10 @@
 <template id="brew">
   <div>
     <p>Paste this command into Terminal and press Return.</p>
-    <pre tabindex="0">brew install guerrerocarlos/tap/drive-viewer guerrerocarlos/tap/drive-viewer-app</pre>
+    <pre tabindex="0">brew install guerrerocarlos/tap/drive-viewer &amp;&amp; drive-viewer</pre>
     <p>Requires Apple Silicon, macOS 14 or later and <a href="https://brew.sh/" target="_blank" rel="noopener">Homebrew</a>.</p>
-    <p>If Homebrew asks for trust, review the <a href="https://github.com/guerrerocarlos/homebrew-tap/blob/main/Formula/drive-viewer.rb" target="_blank" rel="noopener">formula</a> and <a href="https://github.com/guerrerocarlos/homebrew-tap/blob/main/Casks/drive-viewer-app.rb" target="_blank" rel="noopener">shortcut cask</a>. The app is ad hoc signed and has no Apple notarization.</p>
-    <p>Open Drive Viewer in Applications and select your drive. macOS may still require Full Disk Access for protected locations.</p>
+    <p>If Homebrew asks for trust, review the <a href="https://github.com/guerrerocarlos/homebrew-tap/blob/main/Formula/drive-viewer.rb" target="_blank" rel="noopener">formula</a>. The app is ad hoc signed and has no Apple notarization.</p>
+    <p>The command opens Drive Viewer. On first launch it adds a shortcut to Applications or, if needed, ~/Applications. Restore the icon with Drive Viewer → Add to Applications. macOS may still require Full Disk Access for protected locations.</p>
   </div>
 </template>
 <dialog id="progress" aria-labelledby="operation" aria-describedby="operation-path">
