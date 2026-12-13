@@ -19,8 +19,12 @@ struct ScanView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 ProgressView().controlSize(.small)
-                Text(model.stopping ? "Stopping…" : progress.finishing ? "Finishing scan…" : "Scanning " + name)
-                    .font(.system(size: 16, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                let path = pinned.flatMap { map.items[$0]?.path } ?? (progress.path.isEmpty ? url.path : progress.path)
+                Text(path).lineLimit(1).truncationMode(.middle).help(path)
+                IconButton("doc.on.doc", "Copy path") { copyToPasteboard(path) }
+                if pinned != nil {
+                    IconButton("xmark.circle", "Unpin") { pinned = nil; hovered = nil }
+                }
                 Spacer()
                 Button("Stop Scan", action: model.stop).disabled(model.stopping)
             }.padding(.horizontal, 20).frame(height: 48)
@@ -30,7 +34,8 @@ struct ScanView: View {
                     VStack(spacing: 0) {
                         HStack(spacing: 7) {
                             Circle().fill(.mint).frame(width: 7, height: 7)
-                            Text("Live space map").font(.headline)
+                            Text(model.stopping ? "Stopping…" : progress.finishing ? "Finishing scan…" : "Scanning " + name)
+                                .font(.headline).lineLimit(1).truncationMode(.middle)
                             Spacer()
                             Text(bytes(progress.bytes) + " found").foregroundStyle(Color.ice).monospacedDigit()
                                 .contentTransition(.numericText(value: Double(progress.bytes)))
@@ -73,21 +78,8 @@ struct ScanView: View {
             }
             Divider()
             HStack(spacing: 12) {
-                Image(systemName: pinned == nil ? "folder.fill" : "pin.fill")
-                    .font(.system(size: 21)).foregroundStyle(Color.ice)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(focus?.name ?? (progress.finishing ? "Organizing results" : "Reading folder"))
-                        .fontWeight(.semibold).lineLimit(1)
-                    Text(focus?.path ?? (progress.path.isEmpty ? url.path : progress.path))
-                        .font(.callout).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.muted)
-                }
+                BalanceView(balance: ScanBalance(total: progress.bytes, deduction: nil))
                 Spacer()
-                if pinned != nil {
-                    IconButton("xmark.circle", "Unpin") {
-                        pinned = nil
-                        hovered = nil
-                    }
-                }
             }.padding(.horizontal, 20).frame(height: 64).background(Color.panel)
             Divider()
             HStack(spacing: 14) {

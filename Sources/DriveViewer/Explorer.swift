@@ -53,14 +53,13 @@ struct Explorer: View {
                 }
             }
             Divider()
-            details
+            CleanupBar(browser: browser)
             Divider()
             HStack(spacing: 12) {
-                FreeSpace(browser: browser)
-                Divider().frame(height: 14)
                 Text("\(browser.current.files.formatted()) " + (browser.current.files == 1 ? "file" : "files"))
                 Text("\(browser.current.folders.formatted()) " + (browser.current.folders == 1 ? "folder" : "folders"))
 
+                Text(bytes(browser.current.bytes))
                 Spacer()
                 if browser.tree.skipped > 0 {
                     Button { issues.toggle() } label: {
@@ -73,6 +72,12 @@ struct Explorer: View {
                     Text(String(format: "Scanned in %.2f s", browser.tree.duration))
                 }
             }.font(.callout).foregroundStyle(Color.muted).padding(.horizontal, 20).frame(height: 32)
+        }
+        .task(id: browser.tree.id) {
+            while !Task.isCancelled {
+                await browser.updateSpace()
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            }
         }
         .onChange(of: browser.folder) { grouped = nil }
         .onChange(of: grouped) { browser.overGroup = grouped != nil }
@@ -102,7 +107,7 @@ struct Explorer: View {
             IconButton("chevron.right", "Forward (⌘])", action: browser.goForward).disabled(browser.forward.isEmpty)
             IconButton("arrow.up", "Enclosing folder (⌘↑)", action: browser.up).disabled(browser.folder == 0)
             Divider().frame(height: 17).padding(.horizontal, 8)
-            let path = browser.path
+            let path = browser.displayedPath
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 4) {
                     ForEach(path, id: \.self) { id in
@@ -122,12 +127,14 @@ struct Explorer: View {
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                         .accessibilityLabel("Hidden folders")
                     }
-                    if browser.folder != 0 { chevron; crumb(browser.folder) }
+                    if path.count > 1 { chevron; crumb(browser.pathTarget) }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Text(bytes(browser.current.bytes)).font(.system(size: 16, weight: .semibold).monospacedDigit())
-                .fixedSize().padding(.leading, 10)
+            IconButton("doc.on.doc", "Copy path") { browser.copyPath(browser.pathTarget) }
+            if browser.selected != nil {
+                IconButton("xmark.circle", "Clear selection") { browser.selected = nil }
+            }
+            Spacer(minLength: 0)
         }.padding(.horizontal, 16).frame(height: 48)
     }
 
@@ -137,56 +144,20 @@ struct Explorer: View {
     }
 
     private func crumb(_ id: Int) -> some View {
-        Button { browser.open(id) } label: {
+        Button {
+            if id == browser.folder { browser.selected = nil }
+            else { browser.open(id) }
+        } label: {
             HStack(spacing: 6) {
                 if id == 0 { Image(systemName: "externaldrive.fill").foregroundStyle(Color.ice) }
                 Text(browser.tree.entries[id].name).lineLimit(1).truncationMode(.middle)
             }
         }
-        .buttonStyle(.plain).fontWeight(id == browser.folder ? .semibold : .regular)
-        .foregroundStyle(id == browser.folder ? Color.white : Color.muted)
+        .buttonStyle(.plain).fontWeight(id == browser.pathTarget ? .semibold : .regular)
+        .foregroundStyle(id == browser.pathTarget ? Color.white : Color.muted)
         .help(browser.tree.url(of: id).path)
     }
 
-    private var details: some View {
-        let id = browser.focus
-        let item = browser.tree.entries[id]
-        let url = browser.tree.url(of: id)
-        return HStack(spacing: 12) {
-            Image(systemName: item.icon).font(.system(size: 22)).foregroundStyle(Color.ice)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(item.displayName).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
-                    if item.incomplete { Text("Partial").foregroundStyle(.orange) }
-                    if item.kind == .duplicateLink { Text("Already counted").foregroundStyle(Color.muted) }
-                    if item.kind == .symbolicLink { Text("Symbolic link").foregroundStyle(Color.muted) }
-                    if let grouped {
-                        Text("\(grouped.grouped.formatted()) smaller items").foregroundStyle(Color.muted)
-                    }
-                }
-                HStack(spacing: 5) {
-                    Text(url.path).font(.callout).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.muted)
-                        .help(url.path)
-                    Button { browser.copyPath(id) } label: {
-                        Image(systemName: "doc.on.doc").font(.callout).foregroundStyle(Color.ice)
-                            .frame(width: 20, height: 18).contentShape(Rectangle())
-                    }.buttonStyle(.plain).help("Copy path").accessibilityLabel("Copy path")
-                }
-            }
-            Spacer()
-            if browser.selected != nil {
-                IconButton("xmark.circle", "Clear selection") { browser.selected = nil }
-            }
-            if !browser.plan.ids.isEmpty {
-                Button("\(browser.plan.ids.count) pending") { browser.reviewing = true }
-                    .buttonStyle(.plain).foregroundStyle(.orange).help("Review or undo pending deletions")
-            }
-            Button("Apply") { browser.reviewing = true }
-                .buttonStyle(.borderedProminent).controlSize(.large)
-                .disabled(browser.plan.ids.isEmpty || browser.applying)
-                .help("Review pending deletions before applying them")
-        }.padding(.horizontal, 20).frame(height: 64).background(Color.panel)
-    }
 }
 
 private struct StorageBreakdown: View {
@@ -197,11 +168,13 @@ private struct StorageBreakdown: View {
         let root = tree.entries[0]
         VStack(alignment: .leading, spacing: 10) {
             Text("Storage breakdown").font(.headline)
-            if let capacity = tree.volumeCapacity, let free = browser.free {
-                LabeledContent("Used on drive", value: bytes(capacity - free))
+            if let free = browser.free {
+                if let capacity = tree.volumeCapacity {
+                    LabeledContent("Used on drive", value: bytes(capacity - free))
+                    let difference = capacity - free - root.bytes
+                    if difference > 0 { LabeledContent("Used outside the map", value: bytes(difference)) }
+                }
                 LabeledContent("Free on drive", value: bytes(free))
-                let difference = capacity - free - root.bytes
-                if difference > 0 { LabeledContent("Used outside the map", value: bytes(difference)) }
                 Divider()
             }
             LabeledContent("Scanned on disk", value: bytes(root.bytes)).fontWeight(.semibold)

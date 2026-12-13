@@ -10,12 +10,21 @@ extension Color {
     static let muted = Color(hex: 0xA0ABBF)
     static let divider = Color.white.opacity(0.10)
     static let ice = Color(hex: 0x77DFFF)
+    static let queued = Color(hex: 0x484B50)
+    static let savings = Color(hex: 0x58E69B)
+    static let applyGreen = Color(hex: 0x52DF94)
     static let palette = [0x49C6FA, 0x807AFF, 0xF285AB, 0xFFAB63, 0x43D6B1, 0xE0C766,
                           0xBF80EF, 0x5992FF, 0x69D5D9, 0xF47670].map(Color.init(hex:))
 
     static func sector(_ index: Int) -> Color {
         index < 0 ? .muted : palette[index % palette.count]
     }
+}
+
+@MainActor
+func copyToPasteboard(_ text: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
 }
 
 func bytes(_ n: Int64) -> String {

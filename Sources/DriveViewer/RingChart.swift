@@ -17,7 +17,7 @@ struct RingChart: View {
             let focus = browser.focus
             let ancestors = Set(browser.tree.ancestors(of: focus))
             ZStack {
-                if browser.current.bytes == 0 {
+                if browser.current.bytes == browser.current.directoryBytes {
                     ContentUnavailableView(
                         browser.current.incomplete ? "No readable data" : "No allocated space",
                         systemImage: "folder",
@@ -42,7 +42,7 @@ struct RingChart: View {
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
         }
         .onChange(of: [browser.folder, browser.levels], initial: true) { old, new in
-            let next = SpaceMap(snapshot: browser.tree, folder: browser.folder, levels: browser.levels)
+            let next = currentMap
             motion = nil
             if let map, !reduceMotion, old[1] == new[1], old[0] != new[0] {
                 motion = MapMotion(previous: map, next: next, from: old[0], to: new[0])
@@ -50,16 +50,20 @@ struct RingChart: View {
             map = next
             grouped = nil
         }
-        .onChange(of: browser.tree.id) {
+        .onChange(of: browser.plan.ids) {
             motion = nil
             grouped = nil
-            map = SpaceMap(snapshot: browser.tree, folder: browser.folder, levels: browser.levels)
+            map = currentMap
         }
         .task(id: motion?.start) {
             guard motion != nil else { return }
             do { try await Task.sleep(for: .milliseconds(490)) } catch { return }
             motion = nil
         }
+    }
+
+    private var currentMap: SpaceMap {
+        SpaceMap(snapshot: browser.tree, folder: browser.folder, levels: browser.levels, pending: Set(browser.plan.ids))
     }
 
     private func hub(_ radius: CGFloat, focus: Int) -> some View {
@@ -164,7 +168,7 @@ private struct MapMotion {
                 startAngle: .degrees(offset * 360 - 90), endAngle: .degrees((offset + span) * 360 - 90),
                 clockwise: false)
             context.stroke(
-                arc, with: .color(.sector(origin.color).opacity(1 - zoom)),
+                arc, with: .color((origin.queued ? Color.queued : .sector(origin.color)).opacity(1 - zoom)),
                 lineWidth: (step - 2.4) * (1 - zoom))
         }
         var foreground = context
@@ -205,9 +209,9 @@ func drawMap(
         let active = s.grouped == 0 || s.id < 0 ? ancestors.contains(s.id) : s == group
         var layer = context
         let shade: Double = s.depth == 0 ? 1 : 0.95 - Double(s.variation) * 0.095 - Double(s.depth) * 0.045
-        layer.opacity *= (focus == folder && group == nil) || active ? shade : shade * 0.43
+        if !s.queued { layer.opacity *= (focus == folder && group == nil) || active ? shade : shade * 0.43 }
         let style = StrokeStyle(lineWidth: step - 2.4, dash: s.grouped == 0 ? [] : [3, 2])
-        layer.stroke(arc, with: .color(.sector(s.color)), style: style)
+        layer.stroke(arc, with: .color(s.queued ? .queued : .sector(s.color)), style: style)
         if active {
             context.stroke(arc, with: .color(.white.opacity(s.id == focus ? 0.37 : 0.14)), style: style)
         }

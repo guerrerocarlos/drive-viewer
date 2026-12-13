@@ -182,6 +182,7 @@ final class Browser {
     var lockReview: LockedFiles?
     var cleanupReport: CleanupReport?
     var activity = ""
+    var activityPath = ""
     var overGroup = false
 
     func updateSpace() async {
@@ -215,10 +216,22 @@ final class Browser {
         defer { applying = false }
         let original = tree
         let changes = plan
+        // Coalesce folder transitions before building paths or updating SwiftUI.
+        let (updates, sink) = AsyncStream<DeletionProgress>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let reader = Task {
+            for await update in updates {
+                guard !Task.isCancelled else { return }
+                activity = update.deleting ? "Deleting…" : "Checking…"
+                activityPath = original.url(of: update.id).path
+                try? await Task.sleep(for: .milliseconds(60))
+            }
+        }
+        defer { reader.cancel(); sink.finish(); activityPath = "" }
+        activityPath = original.url(of: changes.ids[0]).path
         if choice == nil {
             activity = "Checking for locked files…"
             let locks = await Task.detached(priority: .userInitiated) {
-                original.lockedFiles(in: changes)
+                original.lockedFiles(in: changes) { sink.yield($0) }
             }.value
             if !locks.ids.isEmpty {
                 lockReview = locks
@@ -231,17 +244,19 @@ final class Browser {
         }
         let (result, available, delta, files) = await Task.detached(priority: .userInitiated) {
             let before = original.availableSpace()
-            let result = original.applying(changes, locks: decision)
+            let result = original.applying(changes, locks: decision) { sink.yield($0) }
             let after = original.availableSpace()
             let delta = before.flatMap { start in after.map { $0 - start } }
             let files = result.removed.count { !original.entries[$0].isFolder }
             return (result, after, delta, files)
         }.value
 
+        reader.cancel()
         var refreshed: Snapshot?
         var refreshNote: String?
         if !result.errors.isEmpty {
             activity = "Rescanning remaining items…"
+            activityPath = original.root.path
             do {
                 let scan = try await Task.detached(priority: .userInitiated) {
                     try Scanner.scan(original.root)
@@ -283,6 +298,11 @@ final class Browser {
     var levels = 5
     var focus: Int { hovered ?? selected ?? folder }
     var path: [Int] { tree.ancestors(of: folder) }
+    var pathTarget: Int { selected ?? folder }
+    var displayedPath: [Int] { tree.ancestors(of: pathTarget) }
+    var balance: ScanBalance {
+        ScanBalance(total: tree.entries[0].bytes, deduction: plan.ids.isEmpty ? nil : plan.estimate(in: tree))
+    }
     var current: Entry { tree.entries[folder] }
 
     init(tree: Snapshot) { self.tree = tree }
@@ -337,10 +357,7 @@ final class Browser {
         NSWorkspace.shared.activateFileViewerSelecting([tree.url(of: id ?? selected ?? folder)])
     }
 
-    func copyPath(_ id: Int) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(tree.url(of: id).path, forType: .string)
-    }
+    func copyPath(_ id: Int) { copyToPasteboard(tree.url(of: id).path) }
 
     func share(_ id: Int, group: Sector? = nil) -> String {
         guard current.bytes > 0 else { return "0%" }

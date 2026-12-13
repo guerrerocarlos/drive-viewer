@@ -74,9 +74,9 @@ struct InfoView: View {
             Text("While scanning, click a slice or list row to pin its size and path. Click the center to unpin.")
             Text("Each ring shows another level of folders and files. Wider slices use more disk space. Click a striped slice to list its smaller items.")
             Text("Point to inspect, click a folder to explore, or click the center to go up. Select a file to reveal it in Finder.")
-            Text("Press Delete on a file or folder to queue it. Use Apply to review the list, undo changes or permanently delete the items.")
+            Text("Delete stages an item in gray. The bottom bar subtracts pending savings from the full scan total. Undo or Discard all keeps files in place. Confirm Apply to permanently delete them.")
             Text("Scans read metadata, including hidden items and package contents. Links to other locations and separate drives aren’t followed. Hard-linked data counts once.")
-            Text("Totals show allocated file blocks. Shared APFS data, snapshots, filesystem overhead and unreadable folders can make them differ from drive usage.").foregroundStyle(.secondary)
+            Text("Totals show allocated file and folder blocks. Select On disk for free space. Shared APFS data, snapshots, filesystem overhead and unreadable folders can make them differ from drive usage.").foregroundStyle(.secondary)
         }
         .fixedSize(horizontal: false, vertical: true).frame(width: 300).padding(20)
     }

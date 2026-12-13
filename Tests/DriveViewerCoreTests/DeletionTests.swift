@@ -28,6 +28,8 @@ private func makeSample() throws -> URL {
     #expect(plan.ids == [folder])
     #expect(plan.estimate(in: tree) == tree.entries[folder].bytes)
     plan.remove(folder)
+    #expect(plan.ids == [child])
+    plan.undo()
     #expect(plan.ids.isEmpty)
     #expect(FileManager.default.fileExists(atPath: tree.url(of: child).path))
     plan.stage(folder, in: tree)
@@ -229,4 +231,28 @@ private func isLocked(_ file: URL) throws -> Bool {
     #expect(result.removed.isEmpty)
     #expect(result.errors.count == 1)
     #expect(FileManager.default.fileExists(atPath: photo.path))
+}
+
+@Test func progressFollowsNestedFoldersAndIndividualFiles() async throws {
+    let root = try makeSample()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root.appendingPathComponent("Photos/Nested"), withIntermediateDirectories: true)
+    let tree = try Scanner.scan(root)
+    let photos = try #require(tree.entries.firstIndex { $0.name == "Photos" })
+    let nested = try #require(tree.entries.firstIndex { $0.name == "Nested" })
+    let individual = try #require(tree.entries.firstIndex { $0.name == "two" })
+    var plan = DeletionPlan()
+    plan.stage(photos, in: tree)
+    plan.stage(individual, in: tree)
+    let (updates, sink) = AsyncStream<DeletionProgress>.makeStream()
+    let result = tree.applying(plan) { sink.yield($0) }
+    sink.finish()
+    var checking = [Int](), deleting = [Int]()
+    for await step in updates {
+        if step.deleting { deleting.append(step.id) } else { checking.append(step.id) }
+    }
+    #expect(checking == [photos, nested, photos, individual])
+    #expect(deleting == checking)
+    #expect(result.errors.isEmpty)
+    #expect(result.tree.entries[0].bytes == 0)
 }

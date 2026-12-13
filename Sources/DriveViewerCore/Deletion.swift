@@ -28,6 +28,8 @@ struct FileStamp: Sendable {
 
 public struct DeletionPlan: Sendable {
     fileprivate var snapshot: UUID?
+    // Preserve the order of earlier selections when undoing a parent folder.
+    private var history: [(id: Int, replaced: [Int])] = []
     public private(set) var ids: [Int] = []
     public init() {}
 
@@ -40,12 +42,24 @@ public struct DeletionPlan: Sendable {
         ids.reduce(0) { $0 + tree.entries[$1].bytes - tree.entries[$1].sharedBytes }
     }
 
-    public mutating func remove(_ id: Int) { ids.removeAll { $0 == id } }
+    public mutating func remove(_ id: Int) {
+        guard ids.contains(id) else { return }
+        history.removeAll { $0.id == id }
+        let hidden = Set(history.flatMap(\.replaced))
+        ids = history.map(\.id).filter { !hidden.contains($0) }
+    }
+
+    public mutating func undo() {
+        if let last = ids.last { remove(last) }
+    }
 
     public mutating func stage(_ id: Int, in tree: Snapshot) {
         if ids.isEmpty { snapshot = tree.id }
         guard snapshot == tree.id, tree.canDelete(id), covering(id, in: tree) == nil else { return }
-        ids.removeAll { tree.ancestors(of: $0).contains(id) }
+        let replaced = ids.filter { tree.ancestors(of: $0).contains(id) }
+        history.append((id, replaced))
+        let hidden = Set(replaced)
+        ids.removeAll { hidden.contains($0) }
         ids.append(id)
     }
 }
@@ -65,6 +79,11 @@ public struct LockedFiles: Sendable {
 public enum LockDecision: Sendable {
     case unlock(LockedFiles)
     case skip(LockedFiles)
+}
+
+public struct DeletionProgress: Sendable {
+    public let id: Int
+    public let deleting: Bool
 }
 
 public struct DeletionResult: Sendable {
@@ -102,17 +121,23 @@ extension Snapshot {
             Int64.init)
     }
 
-    public func lockedFiles(in plan: DeletionPlan) -> LockedFiles {
-        perform(plan, inspecting: true).review
+    public func lockedFiles(
+        in plan: DeletionPlan, progress: @Sendable (DeletionProgress) -> Void = { _ in }
+    ) -> LockedFiles {
+        perform(plan, inspecting: true, progress: progress).review
     }
 
-    public func applying(_ plan: DeletionPlan, locks: LockDecision? = nil) -> DeletionResult {
-        perform(plan, inspecting: false, locks: locks).result
+    public func applying(
+        _ plan: DeletionPlan, locks: LockDecision? = nil,
+        progress: @Sendable (DeletionProgress) -> Void = { _ in }
+    ) -> DeletionResult {
+        perform(plan, inspecting: false, locks: locks, progress: progress).result
     }
 
     // Both inspection and deletion use the same no-follow, descriptor-relative checks.
     private func perform(
-        _ plan: DeletionPlan, inspecting: Bool, locks: LockDecision? = nil
+        _ plan: DeletionPlan, inspecting: Bool, locks: LockDecision? = nil,
+        progress: @Sendable (DeletionProgress) -> Void
     ) -> (result: DeletionResult, review: LockedFiles) {
         var locked = [Int]()
         var approved = Set<Int>()
@@ -176,6 +201,7 @@ extension Snapshot {
 
         func visit(_ id: Int, parent: Int32, deleting: Bool) throws {
             let item = entries[id]
+            if item.isFolder { progress(DeletionProgress(id: id, deleting: deleting)) }
             var info = stat()
             func check() throws {
                 guard fstatat(parent, item.name, &info, AT_SYMLINK_NOFOLLOW) == 0,
@@ -216,6 +242,9 @@ extension Snapshot {
                 }
                 let before = errors.count
                 for child in item.children {
+                    defer {
+                        if entries[child].isFolder { progress(DeletionProgress(id: id, deleting: deleting)) }
+                    }
                     do { try visit(child, parent: fd, deleting: deleting) }
                     catch {
                         // Keep the original whole-subtree validation for changed items.
@@ -257,8 +286,12 @@ extension Snapshot {
                 guard fstat(fd, &info) == 0, entries[parent].stamp.matches(info) else {
                     throw DeletionError(url(of: parent).path)
                 }
+                if !entries[id].isFolder { progress(DeletionProgress(id: id, deleting: false)) }
                 try visit(id, parent: fd, deleting: false)
-                if !inspecting { try visit(id, parent: fd, deleting: true) }
+                if !inspecting {
+                    if !entries[id].isFolder { progress(DeletionProgress(id: id, deleting: true)) }
+                    try visit(id, parent: fd, deleting: true)
+                }
             } catch {
                 errors.append(error.localizedDescription)
             }

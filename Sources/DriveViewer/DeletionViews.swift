@@ -15,7 +15,9 @@ struct DeleteReview: View {
             } else if browser.applying {
                 VStack(spacing: 14) {
                     ProgressView()
-                    Text(browser.activity)
+                    Text(browser.activity).font(.headline)
+                    Text(browser.activityPath).lineLimit(2).truncationMode(.middle)
+                        .foregroundStyle(Color.muted).multilineTextAlignment(.center)
                 }.frame(height: 170)
             } else if let locks = browser.lockReview {
                 VStack(alignment: .leading, spacing: 14) {
@@ -80,7 +82,7 @@ struct DeleteReview: View {
                 )
                 .foregroundStyle(Color.muted)
                 Spacer()
-                Button("Clear All") {
+                Button("Discard all") {
                     browser.plan = DeletionPlan()
                     browser.reviewing = false
                 }
@@ -90,7 +92,7 @@ struct DeleteReview: View {
                 Button("Cancel") { browser.reviewing = false }.keyboardShortcut(.cancelAction)
                 Button("Apply", role: .destructive) {
                     Task { await browser.applyChanges() }
-                }.buttonStyle(.borderedProminent).tint(.red).disabled(browser.plan.ids.isEmpty)
+                }.buttonStyle(ApplyStyle()).disabled(browser.plan.ids.isEmpty)
             }
         }
     }
@@ -128,8 +130,7 @@ private struct CleanupSummary: View {
             HStack {
                 if !report.errors.isEmpty {
                     Button("Copy failures") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(report.errors.joined(separator: "\n\n"), forType: .string)
+                        copyToPasteboard(report.errors.joined(separator: "\n\n"))
                     }
                 }
                 Spacer()
@@ -139,47 +140,79 @@ private struct CleanupSummary: View {
     }
 }
 
-struct FreeSpace: View {
-    let browser: Browser
+struct ScanBalance: Equatable {
+    let total: Int64
+    let deduction: Int64?
+    var remaining: Int64? { deduction.map { total - $0 } }
+}
+
+struct BalanceView: View {
+    let balance: ScanBalance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    // Keep the last megabyte visible even on multi-terabyte volumes.
-    private func capacity(_ amount: Int64) -> String {
-        guard amount >= 1_000_000_000 else { return bytes(amount) }
-        return (Double(amount) / 1e9).formatted(.number.precision(.fractionLength(3))) + " GB"
-    }
 
     var body: some View {
-        let estimate = browser.plan.estimate(in: browser.tree)
-        let pending = !browser.plan.ids.isEmpty
-        HStack(spacing: 6) {
-            Image(systemName: "internaldrive")
-            if let free = browser.free {
-                let projected = free + estimate
-                Text(capacity(projected)).monospacedDigit().fontWeight(.semibold)
-                    .foregroundStyle(pending ? Color.mint : Color.ice)
-                    .contentTransition(.numericText(value: Double(projected)))
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.65), value: projected)
-                Text(pending ? "projected free" : "free")
-                if pending {
-                    Text("·  \(capacity(free)) free now").monospacedDigit()
-                        .contentTransition(.numericText(value: Double(free)))
+        HStack(spacing: 8) {
+            Text(bytes(balance.total))
+                .contentTransition(.numericText(value: Double(balance.total)))
+            if let amount = balance.deduction, let remaining = balance.remaining {
+                HStack(spacing: 7) {
+                    Text("−")
+                    Text(bytes(amount)).contentTransition(.numericText(value: Double(amount)))
+                    Text("=")
+                    Text(bytes(remaining)).contentTransition(.numericText(value: Double(remaining)))
                 }
-            } else {
-                Text("Free space unavailable")
+                .foregroundStyle(Color.savings)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .font(.system(size: 19, weight: .semibold).monospacedDigit())
+        .lineLimit(1).minimumScaleFactor(0.7)
+        .accessibilityElement(children: .combine)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.28), value: balance)
+        .help("Total for the entire scan, minus estimated savings after Apply")
+    }
+}
+
+private struct ApplyStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.fontWeight(.semibold)
+            .foregroundStyle(enabled ? Color(hex: 0x062818) : Color.muted)
+            .frame(minWidth: 84, minHeight: 32)
+            .background(enabled ? Color.applyGreen : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .contentShape(Rectangle())
+    }
+}
+
+struct CleanupBar: View {
+    let browser: Browser
+
+    var body: some View {
+        let target = browser.pathTarget
+        let pending = !browser.plan.ids.isEmpty
+        HStack(spacing: 10) {
+            BalanceView(balance: browser.balance)
+            Spacer(minLength: 0)
+            if browser.tree.canDelete(target), browser.plan.covering(target, in: browser.tree) == nil {
+                Button("Delete…") { browser.requestDelete(target) }
+                    .help("Queue deletion of " + browser.tree.entries[target].name)
             }
             if pending {
-                Text("+\(bytes(estimate)) est.").monospacedDigit().foregroundStyle(Color.mint)
-                    .contentTransition(.numericText(value: Double(estimate)))
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.65), value: estimate)
+                Button("\(browser.plan.ids.count) pending") { browser.reviewing = true }
+                    .buttonStyle(.plain).foregroundStyle(Color.savings).help("Review pending deletions")
             }
+            HStack(spacing: 8) {
+                Button("Undo") { browser.plan.undo() }
+                Button("Discard all") { browser.plan = DeletionPlan() }
+                Button("Apply") { browser.reviewing = true }
+                    .buttonStyle(ApplyStyle())
+                    .help("Review pending deletions before applying them")
+            }.disabled(!pending)
         }
-        .fixedSize()
-        .task(id: browser.tree.id) {
-            while !Task.isCancelled {
-                await browser.updateSpace()
-                do { try await Task.sleep(for: .seconds(10)) } catch { return }
-            }
-        }
+        .disabled(browser.applying)
+        .padding(.horizontal, 20).frame(height: 64).background(Color.panel)
     }
 }
 

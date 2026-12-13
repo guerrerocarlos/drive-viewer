@@ -57,7 +57,7 @@ The build script generates the icon and ad hoc signs the bundle for local use. I
 
 1. Click **Scan** beside a local drive, choose a folder with **⌘O**, or drop a folder into the window. You can stop a scan with **⌘.**. Cancelling a rescan keeps the previous result.
 2. Read the map from the center out. Each ring adds a level of folders and files. Each slice spans the fraction of the current folder’s allocated space used by that item. The list uses matching colors and includes empty files and folders. Use the minus and plus buttons to show one to eight levels.
-3. Point to a slice or list row to see the path and size. Click a folder to explore it, a striped slice to list smaller items, or the center to go up. You can also click the breadcrumb path or use **⌘[**, **⌘]** and **⌘↑**.
+3. Point to a slice or list row to see its size. Select an item to show its path and copy button at the top. Click a folder to explore it, a striped slice to list smaller items, or the center to go up. You can also click the breadcrumb path or use **⌘[**, **⌘]** and **⌘↑**.
 4. **Largest Files** shows up to 200 regular files across the current subtree. **⌘F** searches names across the same subtree and returns the largest 200 matching folders and files. Clear the field to return to browsing.
 5. Click a file to select it. **⇧⌘F** reveals the selected file or current folder in Finder. Right-click a row to reveal it or copy its path. Use **⌘R** to rescan the original location, or **⌘D** to choose a drive.
 
@@ -67,9 +67,11 @@ The map grows as the scanner finds files. Hover over a slice or a row in **Large
 
 ## Preview and apply deletions
 
-Press **Delete** while inspecting a file or folder, or right-click its row and choose **Delete…**. Check the exact path before choosing **Yes**. The item stays on disk and is marked in the list. Queuing a parent replaces pending entries inside it so their sizes count once.
+Use **Delete…** for the selected file or current folder, press **Delete** while inspecting an item, or choose **Delete…** from its context menu. Check the exact path before choosing **Yes**. The item stays on disk and is marked in the list. Queuing a parent replaces pending entries inside it so their sizes count once.
 
-The bottom bar displays the drive’s measured free space and an animated estimate of what would be free after applying pending deletions. The estimate excludes multiply linked files. Select the pending count or **Apply** to review paths, undo individual entries, or clear everything.
+Both apps show the entire scan total at the bottom left. Staged items turn dark gray. The green calculation subtracts estimated savings and shows the projected remainder, even while you explore another folder. **Undo** reverses the latest staging action and restores earlier selections inside that folder. **Discard all** clears the queue. Select the pending count or **Apply** to review paths. A spinner shows the path being checked or deleted after confirmation.
+
+The Mac app uses allocated space and excludes multiply linked files from estimated savings. Select **On disk** for measured free space. The browser uses file lengths and shows cleanup controls only when the folder supports them.
 
 **Apply permanently removes eligible items, bypassing Trash.** Closing the app discards pending changes. Before deleting anything the app checks the selection for user-locked regular files. If it finds any, review their paths and choose one of the following.
 

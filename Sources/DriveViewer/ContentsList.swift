@@ -113,14 +113,17 @@ struct ItemRow: View {
     var body: some View {
         let item = browser.tree.entries[id]
         let fraction = Double(item.bytes) / Double(max(1, browser.current.bytes))
-        let color = rowColor(fraction)
         let selected = browser.selected == id
         let hovering = browser.hovered == id
         let pending = browser.plan.covering(id, in: browser.tree)
+        let color = pending == nil ? rowColor(fraction) : Color(hex: 0x585B60)
+        let background = pending == nil
+            ? color.opacity(selected ? 0.21 : hovering ? 0.12 : 0)
+            : Color(hex: selected || hovering ? 0x323438 : 0x25272B)
         Button { browser.open(id) } label: {
             HStack(spacing: 10) {
                 Image(systemName: item.icon)
-                    .foregroundStyle(pending != nil ? Color.muted : color)
+                    .foregroundStyle(color)
                     .font(.system(size: 17))
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 6) {
@@ -146,7 +149,8 @@ struct ItemRow: View {
                     .frame(width: 10).opacity(item.isFolder || selected ? 1 : 0)
             }
             .padding(.horizontal, 10).padding(.vertical, 9)
-            .background(color.opacity(selected ? 0.21 : hovering ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 8))
+            .foregroundStyle(pending == nil ? Color.primary : Color(hex: 0xADB0B6))
+            .background(background, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
