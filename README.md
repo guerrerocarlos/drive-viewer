@@ -16,7 +16,7 @@ Review the [formula](https://github.com/guerrerocarlos/homebrew-tap/blob/main/Fo
 
 ## Web app
 
-Drop a drive or folder on the empty workspace, or click to choose a folder. If your browser blocks a protected drive, use **Get the Mac app** for installation instructions. A web worker builds the map from file metadata and keeps the results in memory. File contents and names stay on your device. Once the footer says **Offline ready**, you can reopen the app without a connection. On Mac, **Install App** opens the native Homebrew instructions. Other platforms offer **Install web app**.
+Drop a drive or folder on the empty workspace, or click to choose a folder. If your browser blocks a protected drive, use **Download for Mac** for installation instructions. A web worker builds the map from file metadata and keeps the results in memory. File contents and names stay on your device. Once the footer says **Offline ready**, you can reopen the app without a connection. On Mac, **Download for Apple Silicon** opens the native Homebrew instructions. Other platforms offer **Download web app**.
 
 The top path and copy button follow the current folder or selected file. Staged items and their contents turn dark gray. The lower left shows the total for the entire scan. When items are staged, it subtracts their combined size and shows the projected remainder in green. **Undo** reverses the latest staging action, including reinstating earlier selections inside a folder. **Discard all** clears the queue. Neither changes the files. After you confirm the green **Apply** button, a spinner shows the path being checked or deleted. The new total reflects successful deletions.
 

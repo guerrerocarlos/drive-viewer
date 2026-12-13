@@ -72,7 +72,7 @@ async function test(url) {
         event.prompt = async()=>{ window.prompted=true; };
         window.dispatchEvent(event);
       });
-      await tab.getByRole("button",{name:native ? "Install App" : "Install web app",exact:true}).click();
+      await tab.getByRole("button",{name:native ? "Download for Apple Silicon" : "Download web app",exact:true}).click();
       if (native) await tab.locator("dialog[open]").filter({hasText:install}).waitFor();
       assert.equal(await tab.evaluate(()=>!!window.prompted),!native);
       await tab.close();
@@ -91,7 +91,7 @@ async function test(url) {
     }
     await page.evaluate(()=>{window.showDirectoryPicker=async()=>{throw new DOMException("Cancelled","AbortError");};});
     await sel("#choose").click();
-    await wait("#notice","Install for Mac");
+    await wait("#notice","Download for Mac");
     assert.ok(await sel("#modal").isHidden());
     await sel("#notice button").click();
     await wait("#message",install);

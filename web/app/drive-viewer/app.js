@@ -85,7 +85,7 @@ function nativeInstall(blocked = false) {
     }
   },"primary");
   const lines = blocked ? ["Your browser can restrict drives and folders containing system files. Choose a smaller folder or use the native Mac app to scan the drive.",guide] : [guide];
-  dialog("Install Drive Viewer for Mac",lines);
+  dialog("Download Drive Viewer for Mac",lines);
   $("actions").append(copy);
 }
 
@@ -118,7 +118,7 @@ function showResult(result, refresh = "") {
     lines.push(el("h3","Failed items (" + number(errors.length) + ")"),list,copy);
     if (mac) {
       lines.push("The Mac app can check for locked files and ask before unlocking them.");
-      actions.push(["Get the Mac app",()=>nativeInstall()]);
+      actions.push(["Download for Mac",()=>nativeInstall()]);
     }
   }
   dialog(errors.length ? "Some items were kept" : "Cleanup complete",lines,actions);
@@ -509,7 +509,7 @@ $("choose").onclick = async () => {
     if (e.name === "AbortError") {
       // Some pickers report both cancellation and sensitive locations as AbortError.
       notice("If the browser blocked a drive, try the Mac app.");
-      $("notice").append(button("Install for Mac",()=>{notice("");nativeInstall(true);}));
+      $("notice").append(button("Download for Mac",()=>{notice("");nativeInstall(true);}));
       return;
     }
     dialog("Couldn’t open this location",
@@ -606,19 +606,19 @@ $("info").onclick = ()=>{
     "Each ring is one level deeper. Wider slices use more space. Click a folder to explore, a striped slice to list smaller items, or the center to go up. During a scan, click to pin a slice.",
     "Browsers may restrict drive roots and protected folders. Sizes are file lengths, including separate copies of linked files. Paths start at the selected folder. Drive capacity and free space are unavailable.",
     "In supported browsers, select a file or open a folder and press Delete to queue it. Queued items turn dark gray. Undo removes the most recent change. Discard all clears the queue. Review and confirm Apply to permanently delete. Avoid folders containing links to other locations. Other browsers offer read-only scans.",
-    link], [["Close"],["Get the Mac app",()=>nativeInstall()]]);
+    link], [["Close"],["Download for Mac",()=>nativeInstall()]]);
 };
 const mac = /^Mac/i.test(navigator.userAgentData?.platform || navigator.platform) && navigator.maxTouchPoints <= 1;
 let installPrompt;
 const standalone = matchMedia("(display-mode: standalone)");
 $("install").hidden = !mac && (standalone.matches || !!navigator.standalone);
-if (mac) $("install").replaceChildren(icon("download"),"Install App");
-$("install").setAttribute("aria-label",mac ? "Install App" : "Install web app");
+if (mac) $("install").replaceChildren(icon("download"),"Download for Apple Silicon");
+$("install").setAttribute("aria-label",mac ? "Download for Apple Silicon" : "Download web app");
 addEventListener("beforeinstallprompt",e=>{e.preventDefault();if (!mac) installPrompt=e;});
 addEventListener("appinstalled",()=>{if (!mac) $("install").hidden=true;});
 $("install").onclick=async()=>{
   if (mac) return nativeInstall();
-  if (!installPrompt) return dialog("Install Drive Viewer",["Use your browser’s Install app or Add to Home Screen option. On a computer, open this page in Chrome or Edge and select the install icon in the address bar."]);
+  if (!installPrompt) return dialog("Download Drive Viewer",["Use your browser’s Install app or Add to Home Screen option. On a computer, open this page in Chrome or Edge and select the install icon in the address bar."]);
   const prompt = installPrompt;
   installPrompt=null;
   await prompt.prompt();
